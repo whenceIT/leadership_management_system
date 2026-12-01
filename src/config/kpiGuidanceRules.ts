@@ -16,7 +16,7 @@ export const KPI_GUIDANCE_RULES: KPIGuidanceRule[] = [
       critical: (current) => current < 7,
     },
     recommendedActions: {
-      branch: 'Review LC headcount at your office. Initiate recruitment if below target band, or re-balance workload if over-staffed.',
+      branch: 'Review Loan Consultant headcount at your office. Initiate recruitment if below target band, or re-balance workload if over-staffed.',
       district: 'Review staffing adequacy across district offices. Identify under-staffed branches contributing most to the gap and prioritise recruitment.',
       province: 'Assess province-wide staffing levels. Identify districts with systemic under-staffing and develop a province-level recruitment plan.',
       institution: 'Evaluate institutional staffing strategy. Review whether the target band remains appropriate and align recruitment budgets accordingly.',
@@ -41,7 +41,7 @@ export const KPI_GUIDANCE_RULES: KPIGuidanceRule[] = [
     },
     recommendedActions: {
       branch: 'Coach under-performing loan consultants on client acquisition. Review client-product mix and identify cross-sell opportunities.',
-      district: 'Identify branches with lowest avg disbursement per LC. Share best practices from top-performing branches and run targeted coaching clinics.',
+      district: 'Identify branches with lowest avg disbursement per Loan Consultant. Share best practices from top-performing branches and run targeted coaching clinics.',
       province: 'Analyse province-wide productivity trends. Review whether market conditions or portfolio composition are constraining disbursement.',
       institution: 'Evaluate institutional productivity targets. Review incentive structures, product pricing, and marketing support.',
     },
@@ -64,7 +64,7 @@ export const KPI_GUIDANCE_RULES: KPIGuidanceRule[] = [
       critical: (current) => current > 3,
     },
     recommendedActions: {
-      branch: 'Initiate targeted recruitment to fill vacant LC positions. Prioritise branches where user_count is below branch capacity.',
+      branch: 'Initiate targeted recruitment to fill vacant Loan Consultant positions. Prioritise branches where user_count is below branch capacity.',
       district: 'Review vacancy distribution across district offices. Coordinate recruitment drives for branches with multiple vacancies.',
       province: 'Assess province-wide vacancy trends. Review whether recruitment pipelines are sufficient to meet growth targets.',
       institution: 'Evaluate institutional vacancy rates. Review HR policies, compensation competitiveness, and employer branding.',
@@ -88,10 +88,10 @@ export const KPI_GUIDANCE_RULES: KPIGuidanceRule[] = [
       critical: (current) => current < 30,
     },
     recommendedActions: {
-      branch: 'Re-balance client assignments among LCs. Approve controlled top-ups for existing borrowers or re-assign accounts to under-utilised consultants.',
+      branch: 'Re-balance client assignments among Loan Consultants. Approve controlled top-ups for existing borrowers or re-assign accounts to under-utilised consultants.',
       district: 'Review workload distribution across district offices. Identify branches with extreme over/under-load and re-allocate clients.',
       province: 'Analyse province-wide portfolio concentration. Review whether certain products or regions are creating systemic load imbalances.',
-      institution: 'Evaluate institutional portfolio management strategy. Review LC capacity planning and client segmentation policies.',
+      institution: 'Evaluate institutional portfolio management strategy. Review Loan Consultant capacity planning and client segmentation policies.',
     },
     applicableRoles: ['branch', 'district', 'province', 'institution'],
     route: '/lms/kpi-dashboard?tab=portfolio',

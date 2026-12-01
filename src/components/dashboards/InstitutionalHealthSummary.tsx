@@ -9,7 +9,7 @@ import { DistrictLevelView } from './DistrictLevelView';
 import { ConsultantLevelView } from './ConsultantLevelView';
 import { ParametersTableView } from './ParametersTableView';
 import { useKPISuggestions } from '@/hooks/useKPISuggestions';
-import { saveOverallScoreCheckpoint, fetchScoreHistory } from '@/services/OverallScoreCheckpointService';
+import { saveOverallScoreCheckpoint, fetchScoreHistory, calculateAndSaveHeadlineScore, HeadlineParameter } from '@/services/OverallScoreCheckpointService';
 import { calculateProvincialOverallScoreAverage } from '@/services/CashPositionService';
 import { getUserRole, getOfficeId } from '@/utils/userContext';
 
@@ -1490,19 +1490,29 @@ export function InstitutionalHealthSummary({
 
    const isCalculating = !isLoading && delayedOverallScore === null;
 
-   const handleSaveCheckpoint = async () => {
-     const score = delayedOverallScore ?? overallScore;
-     if (score === null || score === undefined) return;
-     setCheckpointStatus('saving');
-     try {
-       await saveOverallScoreCheckpoint(score);
-       setCheckpointStatus('saved');
-       setTimeout(() => setCheckpointStatus('idle'), 3000);
-     } catch {
-       setCheckpointStatus('error');
-       setTimeout(() => setCheckpointStatus('idle'), 3000);
-     }
-   };
+const handleSaveCheckpoint = async () => {
+    const score = delayedOverallScore ?? overallScore;
+    if (score === null || score === undefined) return;
+    setCheckpointStatus('saving');
+    try {
+      const headlineParameters: HeadlineParameter[] = parameters.map(param => ({
+        name: param.name,
+        userLevelAvg: param.userLevelAvg,
+        institutionalAvg: param.institutionalAvg,
+        target: param.target,
+      }));
+      
+      const result = await calculateAndSaveHeadlineScore(headlineParameters, {
+        save_checkpoint: true,
+      });
+      
+      setCheckpointStatus('saved');
+      setTimeout(() => setCheckpointStatus('idle'), 3000);
+    } catch {
+      setCheckpointStatus('error');
+      setTimeout(() => setCheckpointStatus('idle'), 3000);
+    }
+  };
 
     useEffect(() => {
       if (calcTimerRef.current) {

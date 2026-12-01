@@ -89,9 +89,9 @@ export function evaluateStaffAdequacy(m: MetricMeasurement): Suggestion | null {
       id: uid('staff-adeq'),
       severity: sev,
       metric: 'Staff Adequacy Score',
-      target: `${optimalRange[0]}-${optimalRange[1]} LCs per office`,
-      actual: `${lcsPerOffice.toFixed(1)} LCs per office`,
-      finding: `Average LC headcount is ${lcsPerOffice.toFixed(1)} per office, below the ${optimalRange[0]}-${optimalRange[1]} target band.`,
+      target: `${optimalRange[0]}-${optimalRange[1]} Loan Consultants per office`,
+      actual: `${lcsPerOffice.toFixed(1)} Loan Consultants per office`,
+      finding: `Average Loan Consultant headcount is ${lcsPerOffice.toFixed(1)} per office, below the ${optimalRange[0]}-${optimalRange[1]} target band.`,
       recommendation: `Recruit ~${Math.ceil(gap)} additional loan consultant(s) per office to reach the ${optimalRange[0]}-${optimalRange[1]} target band.`,
       location: m.location,
       details: score !== undefined ? `Normalized score: ${score.toFixed(0)}%` : undefined,
@@ -105,10 +105,10 @@ export function evaluateStaffAdequacy(m: MetricMeasurement): Suggestion | null {
       id: uid('staff-adeq'),
       severity: 'info',
       metric: 'Staff Adequacy Score',
-      target: `${optimalRange[0]}-${optimalRange[1]} LCs per office`,
-      actual: `${lcsPerOffice.toFixed(1)} LCs per office`,
-      finding: `Average LC headcount is ${lcsPerOffice.toFixed(1)} per office, above the ${optimalRange[1]} upper bound (potential over-staffing).`,
-      recommendation: `Review LC allocation — ${over.toFixed(1)} head(s) above the optimal ceiling. Re-balance workload or convert surplus capacity to productivity initiatives.`,
+      target: `${optimalRange[0]}-${optimalRange[1]} Loan Consultants per office`,
+      actual: `${lcsPerOffice.toFixed(1)} Loan Consultants per office`,
+      finding: `Average Loan Consultant headcount is ${lcsPerOffice.toFixed(1)} per office, above the ${optimalRange[1]} upper bound (potential over-staffing).`,
+      recommendation: `Review Loan Consultant allocation — ${over.toFixed(1)} head(s) above the optimal ceiling. Re-balance workload or convert surplus capacity to productivity initiatives.`,
       location: m.location,
       details: score !== undefined ? `Normalized score: ${score.toFixed(0)}%` : undefined,
     };
@@ -129,10 +129,10 @@ export function evaluateProductivity(m: MetricMeasurement): Suggestion | null {
       id: uid('prod'),
       severity: avg < lowThreshold ? 'critical' : 'good',
       metric: 'Productivity Achievement',
-      target: `Avg disbursement ≥ K${target.toLocaleString()} per LC user`,
-      actual: `Avg disbursement K${avg.toLocaleString()} per LC user`,
-      finding: `Average disbursement per LC user (K${avg.toLocaleString()}) is below the K${target.toLocaleString()} target.`,
-      recommendation: `Gap to target: K${gap.toLocaleString()} per LC. Coach under-performing loan consultants on client acquisition and portfolio growth, and review client-product mix in lower-yield branches.`,
+      target: `Avg disbursement ≥ K${target.toLocaleString()} per Loan Consultant `,
+      actual: `Avg disbursement K${avg.toLocaleString()} per Loan Consultant `,
+      finding: `Average disbursement per Loan Consultant  (K${avg.toLocaleString()}) is below the K${target.toLocaleString()} target.`,
+      recommendation: `Gap to target: K${gap.toLocaleString()} per Loan Consultant. Coach under-performing loan consultants on client acquisition and portfolio growth, and review client-product mix in lower-yield branches.`,
       location: m.location,
       attribution: buildProductivityAttribution(m, target),
     };
@@ -154,8 +154,8 @@ export function evaluateVacancyImpact(m: MetricMeasurement): Suggestion | null {
       metric: 'Vacancy Impact',
       target: `${target} vacancies per office (fill all authorized positions)`,
       actual: `${total} vacancy/ies`,
-      finding: `There ${total === 1 ? 'is' : 'are'} ${total} vacanc${total === 1 ? 'y' : 'ies'} — office capacity exceeds the total LC users.`,
-      recommendation: `Initiate targeted recruitment to fill the ${total} authorized LC position(s). Prioritise high-capacity branches where user_count is below branch capacity.`,
+      finding: `There ${total === 1 ? 'is' : 'are'} ${total} vacanc${total === 1 ? 'y' : 'ies'} — office capacity exceeds the total Loan Consultant users.`,
+      recommendation: `Initiate targeted recruitment to fill the ${total} authorized Loan Consultant position(s). Prioritise high-capacity branches where user_count is below branch capacity.`,
       location: m.location,
       details: m.vacanciesPerOffice !== undefined ? `Vacancies per office: ${m.vacanciesPerOffice.toFixed(1)}` : undefined,
       attribution: buildVacancyAttribution(m),
@@ -177,10 +177,10 @@ export function evaluatePortfolioLoad(m: MetricMeasurement): Suggestion | null {
       id: uid('port'),
       severity: 'warning',
       metric: 'Portfolio Load Balance',
-      target: `K${(lowThreshold / 1000).toFixed(0)}K-K${(highThreshold / 1000).toFixed(0)}K per LC user`,
-      actual: `K${val.toLocaleString()} per LC user`,
-      finding: `Outstanding portfolio per LC user (K${val.toLocaleString()}) is below the optimal K${(lowThreshold / 1000).toFixed(0)}K floor — LCs are under-utilised.`,
-      recommendation: `Close the K${gap.toLocaleString()} gap per LC through cross-selling, client up-lift and portfolio expansion campaigns.`,
+      target: `K${(lowThreshold / 1000).toFixed(0)}K-K${(highThreshold / 1000).toFixed(0)}K per Loan Consultant `,
+      actual: `K${val.toLocaleString()} per Loan Consultant `,
+      finding: `Outstanding portfolio per Loan Consultant  (K${val.toLocaleString()}) is below the optimal K${(lowThreshold / 1000).toFixed(0)}K floor — Loan Consultants are under-utilised.`,
+      recommendation: `Close the K${gap.toLocaleString()} gap per Loan Consultant through cross-selling, client up-lift and portfolio expansion campaigns.`,
       location: m.location,
       attribution: buildPortfolioAttribution(m, val, true),
     };
@@ -192,10 +192,10 @@ export function evaluatePortfolioLoad(m: MetricMeasurement): Suggestion | null {
       id: uid('port'),
       severity: 'critical',
       metric: 'Portfolio Load Balance',
-      target: `K${(lowThreshold / 1000).toFixed(0)}K-K${(highThreshold / 1000).toFixed(0)}K per LC user`,
-      actual: `K${val.toLocaleString()} per LC user`,
-      finding: `Outstanding portfolio per LC user (K${val.toLocaleString()}) exceeds the optimal K${(highThreshold / 1000).toFixed(0)}K ceiling — over-loaded / going concern.`,
-      recommendation: `Reduce the K${over.toLocaleString()} per-LC exposure by re-balancing clients, approving top-ups for existing borrowers, or re-assigning accounts to under-utilised consultants.`,
+      target: `K${(lowThreshold / 1000).toFixed(0)}K-K${(highThreshold / 1000).toFixed(0)}K per Loan Consultant `,
+      actual: `K${val.toLocaleString()} per Loan Consultant `,
+      finding: `Outstanding portfolio per Loan Consultant  (K${val.toLocaleString()}) exceeds the optimal K${(highThreshold / 1000).toFixed(0)}K ceiling — over-loaded / going concern.`,
+      recommendation: `Reduce the K${over.toLocaleString()} per-Loan Consultant exposure by re-balancing clients, approving top-ups for existing borrowers, or re-assigning accounts to under-utilised consultants.`,
       location: m.location,
       attribution: buildPortfolioAttribution(m, val, false),
     };
@@ -216,14 +216,14 @@ function buildStaffAdequacyAttribution(m: MetricMeasurement): BranchAttribution[
         branchId: b.branch_id,
         branchName: b.branch_name,
         actualLcs,
-        issues: [`understaffed (${actualLcs} LCs, below ${lowThreshold})`],
+        issues: [`understaffed (${actualLcs} Loan Consultants, below ${lowThreshold})`],
       });
     } else if (actualLcs > highThreshold) {
       out.push({
         branchId: b.branch_id,
         branchName: b.branch_name,
         actualLcs,
-        issues: [`over-staffed (${actualLcs} LCs, above ${highThreshold})`],
+        issues: [`over-staffed (${actualLcs} Loan Consultants, above ${highThreshold})`],
       });
     }
   }
@@ -263,7 +263,7 @@ function buildProductivityAttribution(m: MetricMeasurement, threshold: number): 
           branchName: b.branch_name,
           avgDisbursement: avg,
           actualLcs: staff,
-          issues: [`avg disbursement per LC K${avg.toLocaleString()} below K${threshold.toLocaleString()}`],
+          issues: [`avg disbursement per Loan Consultant K${avg.toLocaleString()} below K${threshold.toLocaleString()}`],
         });
       }
     }
@@ -295,8 +295,8 @@ function buildPortfolioAttribution(
           actualLcs: staff,
           issues: [
             under
-              ? `portfolio/LC K${perLc.toLocaleString()} below optimal floor`
-              : `portfolio/LC K${perLc.toLocaleString()} above optimal ceiling`,
+              ? `portfolio/Loan Consultant K${perLc.toLocaleString()} below optimal floor`
+              : `portfolio/Loan Consultant K${perLc.toLocaleString()} above optimal ceiling`,
           ],
         });
       }
@@ -315,7 +315,7 @@ function buildConsultantAttribution(m: MetricMeasurement, metric: string, thresh
     }, 0);
     const loanCount = (u.loans ?? []).length;
     const fullName = `${u.first_name} ${u.last_name}`.trim();
-    const displayName = fullName || `LC ${u.id}`;
+    const displayName = fullName || `Loan Consultant ${u.id}`;
     if (metric === 'Staff Adequacy Score') {
       if (loanCount > 0 && disbTotal > 0 && disbTotal < threshold) {
         out.push({
@@ -336,7 +336,7 @@ function buildConsultantAttribution(m: MetricMeasurement, metric: string, thresh
           consultantName: displayName,
           officeId: u.office_id,
           officeName: m.officeName,
-          metric: 'Portfolio per LC',
+          metric: 'Portfolio per Loan Consultant',
           value: `K${disbTotal.toLocaleString()}`,
           issue: `portfolio K${disbTotal.toLocaleString()} below optimal K${(threshold / 1000).toFixed(0)}K`,
         });

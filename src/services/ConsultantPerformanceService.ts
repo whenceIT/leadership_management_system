@@ -41,7 +41,9 @@ function normalizeConsultant(c: any): ConsultantPerformance {
 export async function fetchConsultantPerformanceByOffice(
   officeId?: number,
   startDate?: string,
-  endDate?: string
+  endDate?: string,
+  provinceId?: number,
+  districtId?: number
 ): Promise<ConsultantPerformance[]> {
   let userJobPosition: number | undefined;
   if (typeof window !== 'undefined') {
@@ -52,6 +54,72 @@ export async function fetchConsultantPerformanceByOffice(
   }
   const params = new URLSearchParams();
   if (userJobPosition !== 20 && officeId && officeId > 0) params.set('office_id', String(officeId));
+  if (provinceId && provinceId > 0) params.set('province_id', String(provinceId));
+  if (districtId && districtId > 0) params.set('district_id', String(districtId));
+  if (startDate) params.set('start_date', startDate);
+  if (endDate) params.set('end_date', endDate);
+  const url = `${PERFORMANCE_API_BASE}/consultants-performance-by-office?${params.toString()}`;
+  const response = await fetch(url, {
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      Pragma: 'no-cache',
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to fetch consultant performance: ${response.statusText}`);
+  }
+  const payload = await response.json();
+  const data = payload?.data ?? payload ?? [];
+  const list = Array.isArray(data) ? data : [data];
+  return list.map(normalizeConsultant);
+}
+
+/**
+ * Fetches consultant loan-performance records for a province from the
+ * Performance API (`GET /consultants-performance-by-office?province_id=...`).
+ * Returns an empty array when the province has no consultants or the call fails.
+ */
+export async function fetchConsultantPerformanceByProvince(
+  provinceId: number,
+  startDate?: string,
+  endDate?: string
+): Promise<ConsultantPerformance[]> {
+  const params = new URLSearchParams();
+  if (provinceId && provinceId > 0) params.set('province_id', String(provinceId));
+  if (startDate) params.set('start_date', startDate);
+  if (endDate) params.set('end_date', endDate);
+  const url = `${PERFORMANCE_API_BASE}/consultants-performance-by-office?${params.toString()}`;
+  const response = await fetch(url, {
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      Pragma: 'no-cache',
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to fetch consultant performance: ${response.statusText}`);
+  }
+  const payload = await response.json();
+  const data = payload?.data ?? payload ?? [];
+  const list = Array.isArray(data) ? data : [data];
+  return list.map(normalizeConsultant);
+}
+
+/**
+ * Fetches consultant loan-performance records for a district from the
+ * Performance API (`GET /consultants-performance-by-office?district_id=...`).
+ * Returns an empty array when the district has no consultants or the call fails.
+ */
+export async function fetchConsultantPerformanceByDistrict(
+  districtId: number,
+  startDate?: string,
+  endDate?: string
+): Promise<ConsultantPerformance[]> {
+  const params = new URLSearchParams();
+  if (districtId && districtId > 0) params.set('district_id', String(districtId));
   if (startDate) params.set('start_date', startDate);
   if (endDate) params.set('end_date', endDate);
   const url = `${PERFORMANCE_API_BASE}/consultants-performance-by-office?${params.toString()}`;

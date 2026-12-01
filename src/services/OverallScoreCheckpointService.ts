@@ -19,6 +19,23 @@ export interface ScoreHistoryResponse {
   data: ScoreHistoryItem[];
 }
 
+export interface HeadlineParameter {
+  name: string;
+  userLevelAvg: string | number;
+  institutionalAvg?: string | number;
+  target?: string | number;
+}
+
+export interface CalculateHeadlineScoreResponse {
+  success: boolean;
+  overallScore: number;
+  institutionalAvg: number;
+  headlineScores: Record<string, number>;
+  checkpointSaved?: boolean;
+  checkpointResponse?: any;
+  message?: string;
+}
+
 export async function saveOverallScoreCheckpoint(score: number): Promise<OverallScoreCheckpointResponse> {
   const officeId = getOfficeId();
   
@@ -53,6 +70,31 @@ export async function fetchScoreHistory(type?: string): Promise<ScoreHistoryResp
 
   if (!response.ok) {
     throw new Error(`Failed to fetch score history: ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+export async function calculateAndSaveHeadlineScore(
+  parameters: HeadlineParameter[],
+  options?: { office_id?: number | string; user_level?: string; save_checkpoint?: boolean }
+): Promise<CalculateHeadlineScoreResponse> {
+  const response = await fetch('/api/calculate-headline-score', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      parameters,
+      office_id: options?.office_id ?? getOfficeId(),
+      user_level: options?.user_level ?? getUserRole(),
+      save_checkpoint: options?.save_checkpoint ?? true,
+    }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to calculate headline score' }));
+    throw new Error(error.error || `Failed to calculate headline score: ${response.statusText}`);
   }
 
   return response.json();
