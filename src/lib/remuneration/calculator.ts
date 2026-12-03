@@ -27,7 +27,7 @@ import type {
   TierQualification,
   ValidationFlag,
 } from './types';
-import { BONUS_RULES_BY_CODE } from './structure';
+import { BONUS_RULES_BY_CODE, ROLES } from './structure';
 
 export interface CalculationInput {
   manager: ManagerProfile;
@@ -188,6 +188,13 @@ export function qualifyTier(
     };
   }
 
+  /* -------------------------- Cross-tier qualification ------------------------- */
+  if (role.measure.kind === 'monthly_revenue') {
+    const crossTier = qualifyCrossTier(value, branchCount, evaluated, flags);
+    if (crossTier) return crossTier;
+  }
+
+  /* --------------------------- Threshold matching -------------------------- */
   let matched: TierBand | null = null;
   let matchReason = '';
   let achievementPct: number | null = null;
@@ -198,6 +205,8 @@ export function qualifyTier(
       label: tier.label,
       criterion: tier.criterion,
     };
+
+    if (tier.status === 'proposed') continue;
 
     if (tier.measureKind !== role.measure.kind) {
       evaluated.push({
@@ -212,10 +221,7 @@ export function qualifyTier(
       evaluated.push({
         ...base,
         matched: false,
-        reason:
-          tier.status === 'proposed'
-            ? 'Band not yet defined by management.'
-            : 'Band is assessed on scope and evidence rather than a numeric threshold.',
+        reason: 'Band is assessed on scope and evidence rather than a numeric threshold.',
       });
       continue;
     }
@@ -324,6 +330,87 @@ export function qualifyTier(
     nextTier: null,
     evaluatedTiers: evaluated,
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Cross-tier qualification                                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * For revenue-measured roles, tier is determined by revenue against all
+ * approved bands across every role, not just the manager's own role table.
+ * A Branch Manager with district-level revenue earns district-tier pay.
+ */
+function qualifyCrossTier(
+  value: number,
+  branchCount: number | null | undefined,
+  evaluated: TierQualification['evaluatedTiers'],
+  flags: ValidationFlag[]
+): TierQualification | null {
+  const allRevenueTiers: { tier: TierBand; role: RoleDefinition }[] = [];
+  for (const r of ROLES) {
+    for (const t of r.tiers) {
+      if (t.measureKind === 'monthly_revenue' && t.status !== 'proposed') {
+        allRevenueTiers.push({ tier: t, role: r });
+      }
+    }
+  }
+
+  allRevenueTiers.sort((a, b) => {
+    const ta = a.tier.threshold ?? -1;
+    const tb = b.tier.threshold ?? -1;
+    return tb - ta;
+  });
+
+  for (const { tier } of allRevenueTiers) {
+    const aboveLower = tier.threshold === null ? true : value >= tier.threshold;
+    const belowUpper =
+      tier.upperThreshold === null ? true : value < tier.upperThreshold;
+    const meetsScope =
+      tier.minScopeCount === null ||
+      branchCount === null ||
+      branchCount === undefined ||
+      branchCount >= tier.minScopeCount;
+
+    const shortfall =
+      tier.threshold !== null && value < tier.threshold
+        ? tier.threshold - value
+        : null;
+
+    evaluated.push({
+      tier: tier.tier,
+      label: tier.label,
+      criterion: tier.criterion,
+      matched: aboveLower && belowUpper && meetsScope,
+      reason: !meetsScope
+        ? `Requires ${tier.minScopeCount}+ branches in scope; ${branchCount ?? 0} in scope.`
+        : shortfall !== null
+          ? `Result is K${round(shortfall).toLocaleString('en-ZM')} short of this band.`
+          : !belowUpper
+            ? `Result is above this band (it qualifies for a higher tier).`
+            : `Result of K${round(value).toLocaleString('en-ZM')} meets ${tier.criterion}.`,
+    });
+
+    if (!aboveLower || !belowUpper || !meetsScope) continue;
+
+    const achievementPct =
+      tier.threshold && tier.threshold > 0 ? round((value / tier.threshold) * 100) : null;
+    return {
+      tier: tier.tier,
+      label: tier.label,
+      seniority: tier.seniority,
+      criterion: tier.criterion,
+      basis: 'threshold',
+      reason:
+        `Result of K${round(value).toLocaleString('en-ZM')} meets ${tier.criterion} (cross-tier qualification).`,
+      achievementPct,
+      status: tier.status,
+      nextTier: null,
+      evaluatedTiers: evaluated,
+    };
+  }
+
+  return null;
 }
 
 /* -------------------------------------------------------------------------- */

@@ -36,7 +36,7 @@ export function useAutoManagerGuidanceInput(enabled: boolean): GuidanceEngineInp
 
   const dateRange = useMemo(() => {
     const now = new Date();
-    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 24));
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 25));
     const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 24));
     const fmt = (d: Date) =>
       `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;

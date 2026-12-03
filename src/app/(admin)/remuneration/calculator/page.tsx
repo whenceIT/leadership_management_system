@@ -41,11 +41,20 @@ function derivePositionApiString(jobPosition: string | null, roleId: string): st
 
 function periodDates(period: string): { start: string; end: string } {
   const [year, month] = period.split('-').map(Number);
-  const start = new Date(Date.UTC(year, month - 2, 24));
+  const start = new Date(Date.UTC(year, month - 2, 25));
   const end = new Date(Date.UTC(year, month - 1, 24));
   const fmt = (d: Date) =>
     `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
   return { start: fmt(start), end: fmt(end) };
+}
+
+function formatPeriodRange(period: string): string {
+  const { start, end } = periodDates(period);
+  const fmt = (d: string) => {
+    const date = new Date(d + 'T00:00:00Z');
+    return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  };
+  return `${fmt(start)} – ${fmt(end)}`;
 }
 
 interface ComputationRow {
@@ -332,21 +341,26 @@ export default function RemunerationCalculatorPage() {
               revenue against the approved pay bands in the remuneration guide.
             </p>
           </div>
-          <div className="flex items-center gap-3">
-            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-              Pay period
-            </label>
-            <select
-              value={period}
-              onChange={(event) => setPeriod(event.target.value)}
-              className="rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
-            >
-              {periodList(18).map((item) => (
-                <option key={item} value={item}>
-                  {formatMonth(item)}
-                </option>
-              ))}
-            </select>
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                Pay period
+              </label>
+              <select
+                value={period}
+                onChange={(event) => setPeriod(event.target.value)}
+                className="rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+              >
+                {periodList(18).map((item) => (
+                  <option key={item} value={item}>
+                    {formatMonth(item)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-xs text-gray-500 dark:text-gray-400 sm:ml-4 sm:self-center whitespace-nowrap">
+              Period: {formatPeriodRange(period)}
+            </p>
           </div>
         </div>
       </div>
