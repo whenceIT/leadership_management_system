@@ -9,10 +9,12 @@ interface DashboardBaseProps {
   subtitle?: string;
   userTier?: string | null;
   provinceName?: string | null;
+  districtName?: string | null;
+  branchName?: string | null;
   className?: string;
 }
 
-export function DashboardBase({ children, title, subtitle, userTier, provinceName, className = '' }: DashboardBaseProps) {
+export function DashboardBase({ children, title, subtitle, userTier, provinceName, districtName, branchName, className = '' }: DashboardBaseProps) {
   return (
     <div className={`space-y-6 ${className}`}>
       {/* Dashboard Header */}
@@ -29,6 +31,16 @@ export function DashboardBase({ children, title, subtitle, userTier, provinceNam
           {provinceName && (
             <span className="px-3 py-1 text-sm font-medium bg-cyan-100 text-cyan-800 dark:bg-cyan-900/30 dark:text-cyan-300 rounded-full">
               Province: {provinceName}
+            </span>
+          )}
+          {districtName && (
+            <span className="px-3 py-1 text-sm font-medium bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300 rounded-full">
+              District: {districtName}
+            </span>
+          )}
+          {branchName && (
+            <span className="px-3 py-1 text-sm font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 rounded-full">
+              Branch: {branchName}
             </span>
           )}
         </div>

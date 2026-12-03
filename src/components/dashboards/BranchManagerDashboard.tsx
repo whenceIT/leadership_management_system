@@ -26,6 +26,7 @@ import { useProfitabilityContribution } from '@/hooks/useProfitabilityContributi
 import { useCashPosition, useCashHealthPosition } from '@/hooks/useCashPosition';
 import { useUserPosition } from '@/hooks/useUserPosition';
 import { useProvince } from '@/hooks/useProvince';
+import { useOffice } from '@/hooks/useOffice';
 import { fetchOfficeUsers, OfficeUsersResponse } from '@/services/OfficeUserService';
 
 interface BranchManagerDashboardProps {
@@ -116,11 +117,14 @@ export default function BranchManagerDashboard({ userTier }: BranchManagerDashbo
 
   // Get user's office ID
   const { user: userPosition } = useUserPosition();
+  const { getOfficeName } = useOffice();
   const { getProvinceName } = useProvince();
   const officeId = userPosition?.office_id || userPosition?.officeId || userPosition?.id || 3;
   const userProvinceId = Number((userPosition as any)?.province_id ?? (userPosition as any)?.provinceId ?? 0);
   const provinceName = userProvinceId ? getProvinceName(userProvinceId) : null;
   const resolvedProvinceName = provinceName && provinceName !== 'Unknown Province' ? provinceName : null;
+  const officeName = getOfficeName(officeId);
+  const resolvedBranchName = officeName && officeName !== 'Unknown' ? officeName : null;
 
   // Fetch cash position data
   const { data: cashPositionData, isLoading: isCashPositionLoading, error: cashPositionError } = useCashHealthPosition(officeId);
@@ -581,7 +585,7 @@ export default function BranchManagerDashboard({ userTier }: BranchManagerDashbo
       title="Branch Manager Dashboard"
       subtitle="Real-time branch performance and operations overview"
       userTier={userTier}
-      provinceName={resolvedProvinceName}
+      branchName={resolvedBranchName}
     >
       {/* Institutional Health Summary - Landing Page View */}
       <InstitutionalHealthSummary
