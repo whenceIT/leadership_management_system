@@ -87,6 +87,29 @@ async function fetchDistrictHeadlineMetrics(districtId: number) {
   };
 }
 
+interface DistrictMetricsState {
+  staffAdequacyData?: any;
+  productivityAchievementData?: any;
+  vacancyImpactData?: any;
+  loanPortfolioLoadData?: any;
+  volumeAchievementData?: any;
+  collectionEfficiencyData?: any;
+  efficiencyRatioData?: any;
+  growthTrajectoryData?: any;
+  longTermDelinquencyData?: any;
+  month1DefaultPerformanceData?: any;
+  month3RecoveryAchievementsData?: any;
+  portfolioQualityData?: any;
+  productDiversificationData?: any;
+  productRiskScoreData?: any;
+  rollRateControlData?: any;
+  yieldAchievementsData?: any;
+  revenueAchievementsData?: any;
+  profitabilityContributionData?: any;
+  cashPositionData?: any;
+  failedMetrics: string[];
+}
+
 interface DistrictManagerDashboardProps {
   position?: string;
   userTier?: string;
@@ -128,7 +151,7 @@ export default function DistrictManagerDashboard({ position = 'District Manager'
       : officeDistrictId;
   const districtName = getDistrictName(resolvedDistrictId);
   const resolvedDistrictName = resolvedDistrictId > 0 && districtName ? districtName : null;
-  const [districtMetrics, setDistrictMetrics] = useState<Awaited<ReturnType<typeof fetchDistrictHeadlineMetrics>> | null>(null);
+  const [districtMetrics, setDistrictMetrics] = useState<DistrictMetricsState | null>(null);
   const [isDistrictMetricsLoading, setIsDistrictMetricsLoading] = useState(true);
   const [districtMetricsError, setDistrictMetricsError] = useState<string | null>(null);
 
@@ -718,6 +741,7 @@ export default function DistrictManagerDashboard({ position = 'District Manager'
         userLevel="district"
         userLevelLabel="District View"
         parameters={summaryData.parameters}
+        keyMetrics={summaryData.keyMetrics}
         recentActivities={summaryData.recentActivities}
         overallScore={summaryData.overallScore}
         previousScore={summaryData.previousScore}
