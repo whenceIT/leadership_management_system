@@ -55,6 +55,48 @@ export default function RemunerationApprovalsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
+  const exportToExcel = useCallback(() => {
+    if (statements.length === 0) return;
+    const headers = [
+      'Manager Name',
+      'Role',
+      'Scope',
+      'Period',
+      'Tier',
+      'Tier Label',
+      'Status',
+      'Net Cash Pay',
+      'Gross Pay',
+      'Total Company Cost',
+      'Qualification Reason',
+    ];
+    const rows = statements.map((s) => [
+      s.managerName,
+      s.roleName,
+      s.scopeLabel,
+      s.period,
+      s.qualification.tier ?? '',
+      s.qualification.label,
+      s.status,
+      s.netCashPay,
+      s.grossPay,
+      s.totalCompanyCost,
+      s.qualification.reason,
+    ]);
+    const csv = [headers, ...rows]
+      .map((row) =>
+        row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')
+      )
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `remuneration-approvals-${period || 'all'}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }, [statements, period]);
+
   const load = useCallback(
     async (activePeriod: string, activeFilter: StatementStatus | 'all') => {
       setLoading(true);
@@ -166,6 +208,14 @@ export default function RemunerationApprovalsPage() {
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={exportToExcel}
+              disabled={statements.length === 0}
+              className="rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-sm outline-none hover:bg-gray-50 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            >
+              Export to Excel
+            </button>
             <select
               value={filter}
               onChange={(event) => setFilter(event.target.value as StatementStatus | 'all')}

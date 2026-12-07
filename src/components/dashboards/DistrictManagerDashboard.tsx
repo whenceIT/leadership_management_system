@@ -29,14 +29,13 @@ import { fetchDistrictEfficiencyRatio } from '@/services/EfficiencyRatioService'
 import { fetchDistrictProfitabilityContribution } from '@/services/ProfitabilityContributionService';
 import { fetchDistrictGrowthTrajectory } from '@/services/GrowthTrajectoryService';
 import { fetchCashHealthDistrict } from '@/services/CashPositionService';
-import { fetchDistrictLoanPortfolioLoad } from '@/services/LoanPortfolioLoadService';
+
 
 async function fetchDistrictHeadlineMetrics(districtId: number) {
   const results = await Promise.allSettled([
     fetchDistrictStaffAdequacyPerformance(districtId),
     fetchDistrictProductivityAchievement(districtId),
     fetchDistrictVacancyImpact(districtId),
-    fetchDistrictLoanPortfolioLoad(districtId),
     fetchDistrictVolumeAchievement(districtId),
     fetchDistrictCollectionEfficiency(districtId),
     fetchDistrictEfficiencyRatio(districtId),
@@ -67,22 +66,21 @@ async function fetchDistrictHeadlineMetrics(districtId: number) {
     staffAdequacyData: getResult(0, 'staff adequacy'),
     productivityAchievementData: getResult(1, 'productivity achievement'),
     vacancyImpactData: getResult(2, 'vacancy impact'),
-    loanPortfolioLoadData: getResult(3, 'portfolio load balance'),
-    volumeAchievementData: getResult(4, 'volume achievement'),
-    collectionEfficiencyData: getResult(5, 'collection efficiency'),
-    efficiencyRatioData: getResult(6, 'efficiency ratio'),
-    growthTrajectoryData: getResult(7, 'growth trajectory'),
-    longTermDelinquencyData: getResult(8, 'long-term delinquency'),
-    month1DefaultPerformanceData: getResult(9, 'month-1 default performance'),
-    month3RecoveryAchievementsData: getResult(10, '3-month recovery achievement'),
-    portfolioQualityData: getResult(11, 'portfolio quality'),
-    productDiversificationData: getResult(12, 'product diversification'),
-    productRiskScoreData: getResult(13, 'product risk score'),
-    rollRateControlData: getResult(14, 'roll-rate control'),
-    yieldAchievementsData: getResult(15, 'yield achievement'),
-    revenueAchievementsData: getResult(16, 'revenue achievement'),
-    profitabilityContributionData: getResult(17, 'profitability contribution'),
-    cashPositionData: getResult(18, 'cash position'),
+    volumeAchievementData: getResult(3, 'volume achievement'),
+    collectionEfficiencyData: getResult(4, 'collection efficiency'),
+    efficiencyRatioData: getResult(5, 'efficiency ratio'),
+    growthTrajectoryData: getResult(6, 'growth trajectory'),
+    longTermDelinquencyData: getResult(7, 'long-term delinquency'),
+    month1DefaultPerformanceData: getResult(8, 'month-1 default performance'),
+    month3RecoveryAchievementsData: getResult(9, '3-month recovery achievement'),
+    portfolioQualityData: getResult(10, 'portfolio quality'),
+    productDiversificationData: getResult(11, 'product diversification'),
+    productRiskScoreData: getResult(12, 'product risk score'),
+    rollRateControlData: getResult(13, 'roll-rate control'),
+    yieldAchievementsData: getResult(14, 'yield achievement'),
+    revenueAchievementsData: getResult(15, 'revenue achievement'),
+    profitabilityContributionData: getResult(16, 'profitability contribution'),
+    cashPositionData: getResult(17, 'cash position'),
     failedMetrics,
   };
 }
@@ -459,8 +457,7 @@ export default function DistrictManagerDashboard({ position = 'District Manager'
             
             return {
               ...param,
-              institutionalAvg: '--',
-              userLevelAvg: `${normalizedScore.toFixed(1)}%`,
+              institutionalAvg: districtMetrics?.volumeAchievementData?.instAvg || '90%',
               variance: `${variance.toFixed(1)}%`,
               varianceAbs: `${Math.abs(variance).toFixed(1)}pp`,
               trend: trend as '↑' | '↓' | '→',

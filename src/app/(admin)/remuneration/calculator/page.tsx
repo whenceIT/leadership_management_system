@@ -39,6 +39,16 @@ function derivePositionApiString(jobPosition: string | null, roleId: string): st
   return POSITION_API_OVERRIDES[roleId] ?? candidate;
 }
 
+function getJudgement(manager: ManagerProfile, qualified: boolean): string {
+  if (qualified) return '—';
+  const position = (manager.jobPosition || '').toLowerCase();
+  if (position.includes('provincial')) return 'Demote to District Manager';
+  if (position.includes('district')) return 'Demote to Branch Manager';
+  if (position.includes('branch')) return 'Demote to Loan Consultant';
+  if (position.includes('loan consultant')) return 'Warning / Firing';
+  return 'Warning / Firing';
+}
+
 function periodDates(period: string): { start: string; end: string } {
   const [year, month] = period.split('-').map(Number);
   const start = new Date(Date.UTC(year, month - 2, 25));
@@ -525,6 +535,9 @@ export default function RemunerationCalculatorPage() {
                         <th className="bg-emerald-900 px-6 py-3 text-left text-xs font-bold uppercase tracking-wide text-white">
                           Status
                         </th>
+                        <th className="bg-emerald-900 px-6 py-3 text-left text-xs font-bold uppercase tracking-wide text-white">
+                          Judgement
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
@@ -593,6 +606,19 @@ export default function RemunerationCalculatorPage() {
                             ) : (
                               <span className="text-xs text-gray-500 dark:text-gray-400">Pending</span>
                             )}
+                          </td>
+                          <td className="px-6 py-3 text-left">
+                            <span className={`text-xs font-medium ${
+                              row.loading
+                                ? 'text-gray-400'
+                                : row.computation?.qualification.tier
+                                ? 'text-gray-400'
+                                : 'text-amber-600 dark:text-amber-400'
+                            }`}>
+                              {row.loading
+                                ? '—'
+                                : getJudgement(row.manager, !!row.computation?.qualification.tier)}
+                            </span>
                           </td>
                         </tr>
                       ))}

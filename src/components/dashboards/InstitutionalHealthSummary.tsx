@@ -193,7 +193,7 @@ function getKpiInstitutionalAvg(data: any, kpiName: string, suffix = '%'): strin
   return formatted !== '--' ? formatted : getFixedKpiInstitutionalAvg(kpiName);
 }
 
-function getFixedKpiInstitutionalAvg(kpiName: string): string {
+export function getFixedKpiInstitutionalAvg(kpiName: string): string {
   const defaults: Record<string, string> = {
     'Cash Position Score': '75%',
     'Staff Adequacy Score': '85%',
