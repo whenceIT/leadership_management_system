@@ -657,7 +657,11 @@ statement can never be stored with an amount that the engine did not produce.
 ```
 
 Saving the same manager for the same period replaces the earlier statement and
-keeps the original id and creation time.
+keeps the original id and creation time. Recalculation never reverses an
+approval: an `approved` or `finalised` statement keeps that status (and its
+`approvedBy`/`approvedAt` record, noted in the audit trail) even when the
+recalculation is submitted as `pending_approval`, so re-running the calculator
+cannot un-approve statements that are already saved for payroll.
 
 **Response `data`:** the saved `RemunerationStatement`.
 

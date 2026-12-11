@@ -7,6 +7,7 @@ import {
   ErrorState,
   Field,
   LoadingState,
+  PageHeader,
   PrimaryButton,
   SecondaryButton,
   SectionCard,
@@ -334,32 +335,83 @@ export default function RemunerationCalculatorPage() {
   const allCalculated = rows.length > 0 && rows.every((r) => !r.loading);
   const allSaved = rows.length > 0 && rows.every((r) => r.saved);
 
+  const downloadResultsCsv = () => {
+    if (!allCalculated) return;
+    const headers = [
+      'Manager Name',
+      'Role',
+      'Scope',
+      'Period',
+      'Measured Revenue',
+      'Tier',
+      'Tier Label',
+      'Gross Pay',
+      'Net Cash Pay',
+      'Total Company Cost',
+      'Status',
+      'Judgement',
+    ];
+    const csvRows = rows.map((row) => {
+      const comp = row.computation;
+      const tier = comp?.qualification.tier ?? '';
+      const tierLabel = comp?.qualification.label ?? '';
+      const status = row.error
+        ? 'Error'
+        : row.loading
+        ? 'Calculating'
+        : row.saved
+        ? 'Submitted'
+        : 'Pending';
+      const judgement = row.loading
+        ? '—'
+        : getJudgement(row.manager, !!row.computation?.qualification.tier);
+      return [
+        row.manager.fullName,
+        row.manager.jobPosition,
+        row.manager.scope.officeName ??
+          row.manager.scope.districtName ??
+          row.manager.scope.provinceName ??
+          'No scope',
+        period,
+        row.measuredRevenue ?? '',
+        tier,
+        tierLabel,
+        comp?.grossPay ?? '',
+        comp?.netCashPay ?? '',
+        comp?.totalCompanyCost ?? '',
+        status,
+        judgement,
+      ];
+    });
+    const csv = [headers, ...csvRows]
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `remuneration-calculator-results-${period}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-gray-800">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="max-w-3xl">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-[0.14em] text-brand-500">
-              Managerial remuneration
-            </p>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-              Bulk remuneration calculator
-            </h1>
-            <p className="mt-2 text-sm leading-relaxed text-gray-500 dark:text-gray-400">
-              Calculate monthly remuneration statements for every manager at once. Each
-              manager&rsquo;s tier is assigned automatically from their measured monthly
-              revenue against the approved pay bands in the remuneration guide.
-            </p>
-          </div>
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+      <PageHeader
+        eyebrow="Managerial remuneration"
+        title="Bulk remuneration calculator"
+        description="Calculate monthly remuneration statements for every manager at once. Each manager's tier is assigned automatically from their measured monthly revenue against the approved pay bands in the remuneration guide."
+        actions={
+          <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between w-full sm:w-auto">
+            <div className="flex items-center gap-3 w-full sm:w-auto">
+              <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 whitespace-nowrap">
                 Pay period
               </label>
               <select
                 value={period}
                 onChange={(event) => setPeriod(event.target.value)}
-                className="rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+                disabled={calculating || saving}
+                className="rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
               >
                 {periodList(18).map((item) => (
                   <option key={item} value={item}>
@@ -368,12 +420,41 @@ export default function RemunerationCalculatorPage() {
                 ))}
               </select>
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400 sm:ml-4 sm:self-center whitespace-nowrap">
-              Period: {formatPeriodRange(period)}
-            </p>
+            <div className="flex flex-wrap gap-2 w-full sm:w-auto justify-end">
+              <span className="self-center text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap hidden sm:inline">
+                {formatPeriodRange(period)}
+              </span>
+              {allCalculated && (
+                <SecondaryButton
+                  type="button"
+                  onClick={downloadResultsCsv}
+                  disabled={!allCalculated || calculating || saving}
+                >
+                  Export results
+                </SecondaryButton>
+              )}
+              <SecondaryButton
+                onClick={() => setRows([])}
+                disabled={rows.length === 0 || calculating || saving}
+              >
+                Clear results
+              </SecondaryButton>
+              <SecondaryButton
+                onClick={submitAll}
+                disabled={saving || !allCalculated || allSaved || rows.length === 0}
+              >
+                {saving ? 'Submitting…' : 'Submit all for approval'}
+              </SecondaryButton>
+              <PrimaryButton
+                onClick={calculateAll}
+                disabled={calculating || filteredManagers.length === 0}
+              >
+                {calculating ? 'Calculating all…' : 'Calculate all statements'}
+              </PrimaryButton>
+            </div>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {notice ? (
         <div className="flex items-center justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
@@ -449,37 +530,38 @@ export default function RemunerationCalculatorPage() {
                   </div>
                 ))}
               </div>
-            )}
-          </div>
-
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-800">
-            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-              Bulk actions
-            </p>
-            <div className="mt-3 space-y-2">
-              <PrimaryButton
-                onClick={calculateAll}
-                disabled={calculating || filteredManagers.length === 0}
-              >
-                {calculating ? 'Calculating all…' : 'Calculate all statements'}
-              </PrimaryButton>
-              <SecondaryButton
-                onClick={submitAll}
-                disabled={saving || !allCalculated || allSaved || rows.length === 0}
-              >
-                {saving ? 'Submitting…' : 'Submit all for approval'}
-              </SecondaryButton>
-              {submittedCount > 0 && (
-                <SecondaryButton onClick={() => setSubmittedCount(0)}>
-                  Dismiss notice
-                </SecondaryButton>
               )}
+              <div className="mt-4 border-t border-gray-200 pt-4 dark:border-gray-700">
+                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-3">
+                  Bulk actions
+                </p>
+                <div className="space-y-2">
+                  <PrimaryButton
+                    onClick={calculateAll}
+                    disabled={calculating || filteredManagers.length === 0}
+                    className="w-full"
+                  >
+                    {calculating ? 'Calculating all…' : 'Calculate all statements'}
+                  </PrimaryButton>
+                  <SecondaryButton
+                    onClick={submitAll}
+                    disabled={saving || !allCalculated || allSaved || rows.length === 0}
+                    className="w-full"
+                  >
+                    {saving ? 'Submitting…' : 'Submit all for approval'}
+                  </SecondaryButton>
+                  {submittedCount > 0 && (
+                    <SecondaryButton onClick={() => setSubmittedCount(0)} className="w-full">
+                      Dismiss notice
+                    </SecondaryButton>
+                  )}
+                </div>
+                <p className="mt-3 text-xs text-gray-500 dark:text-gray-400 text-center">
+                  {filteredManagers.length} manager{filteredManagers.length !== 1 ? 's' : ''} in current filter.
+                </p>
+              </div>
             </div>
-            <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-              {filteredManagers.length} manager{filteredManagers.length !== 1 ? 's' : ''} in current filter.
-            </p>
-          </div>
-        </aside>
+          </aside>
 
         {/* ------------------------------- Results table ------------------------------ */}
         <div className="min-w-0 space-y-6">
@@ -487,6 +569,22 @@ export default function RemunerationCalculatorPage() {
             <SectionCard
               title="No calculations yet"
               description="Select a pay period and click Calculate all statements to generate remuneration statements for every manager."
+              actions={
+                <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+                  <PrimaryButton
+                    onClick={calculateAll}
+                    disabled={calculating || filteredManagers.length === 0}
+                  >
+                    {calculating ? 'Calculating all…' : 'Calculate all statements'}
+                  </PrimaryButton>
+                  <SecondaryButton
+                    onClick={submitAll}
+                    disabled={saving || !allCalculated || allSaved || rows.length === 0}
+                  >
+                    {saving ? 'Submitting…' : 'Submit all for approval'}
+                  </SecondaryButton>
+                </div>
+              }
             >
               <p className="text-sm text-gray-500 dark:text-gray-400">
                 Each manager&rsquo;s tier is determined automatically from their measured
@@ -665,16 +763,6 @@ export default function RemunerationCalculatorPage() {
                     </p>
                   </div>
                 </div>
-              </div>
-
-              <div className="flex justify-end gap-3">
-                <SecondaryButton onClick={() => setRows([])}>Clear results</SecondaryButton>
-                <PrimaryButton
-                  onClick={submitAll}
-                  disabled={saving || !allCalculated || allSaved || rows.length === 0}
-                >
-                  {saving ? 'Submitting…' : 'Submit all for approval'}
-                </PrimaryButton>
               </div>
             </>
           )}

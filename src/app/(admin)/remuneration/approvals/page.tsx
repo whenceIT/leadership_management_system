@@ -34,6 +34,19 @@ const FILTERS: { key: StatementStatus | 'all'; label: string }[] = [
   { key: 'draft', label: 'Drafts' },
 ];
 
+/* A manager has qualified when the engine assigned them a tier. Statements
+ * with no tier did not qualify a tier and are exported separately. */
+function isQualified(statement: RemunerationStatement): boolean {
+  return statement.qualification.tier !== null;
+}
+
+function hasBlockingError(statement: RemunerationStatement): boolean {
+  return statement.flags.some((flag) => flag.severity === 'error');
+}
+
+const headerOutlineButtonClass =
+  'rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-sm outline-none hover:bg-gray-50 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700';
+
 export default function RemunerationApprovalsPage() {
   const [statements, setStatements] = useState<RemunerationStatement[]>([]);
   const [counts, setCounts] = useState({
@@ -51,12 +64,21 @@ export default function RemunerationApprovalsPage() {
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [working, setWorking] = useState(false);
+  const [bulkApproving, setBulkApproving] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [approvedHistory, setApprovedHistory] = useState<RemunerationStatement[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
-  const exportToExcel = useCallback(() => {
-    if (statements.length === 0) return;
+  const downloadStatementsCsv = (
+    rows: RemunerationStatement[],
+    kind: 'qualified' | 'not-qualified' | 'approved'
+  ) => {
+    if (rows.length === 0) return;
+    const includeApproval = kind === 'approved';
     const headers = [
       'Manager Name',
       'Role',
@@ -69,8 +91,9 @@ export default function RemunerationApprovalsPage() {
       'Gross Pay',
       'Total Company Cost',
       'Qualification Reason',
+      ...(includeApproval ? ['Approved By', 'Approved At'] : []),
     ];
-    const rows = statements.map((s) => [
+    const csvRows = rows.map((s) => [
       s.managerName,
       s.roleName,
       s.scopeLabel,
@@ -82,20 +105,19 @@ export default function RemunerationApprovalsPage() {
       s.grossPay,
       s.totalCompanyCost,
       s.qualification.reason,
+      ...(includeApproval ? [s.approvedBy ?? '', s.approvedAt ?? ''] : []),
     ]);
-    const csv = [headers, ...rows]
-      .map((row) =>
-        row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')
-      )
+    const csv = [headers, ...csvRows]
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
       .join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `remuneration-approvals-${period || 'all'}.csv`;
+    link.download = `remuneration-${kind}-${period || 'all'}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-  }, [statements, period]);
+  };
 
   const load = useCallback(
     async (activePeriod: string, activeFilter: StatementStatus | 'all') => {
@@ -121,10 +143,56 @@ export default function RemunerationApprovalsPage() {
     load(period, filter);
   }, [load, period, filter]);
 
+  /* The saved approval history is loaded independently of the queue's
+   * status filter: approvals are persisted to the database by
+   * PATCH /api/remuneration/statements/[id], so this section still lists
+   * (and can export) every approved/finalised statement after a reload. */
+  const loadApprovedHistory = useCallback(async (activePeriod: string) => {
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const [approved, finalised] = await Promise.all([
+        fetchStatements({ period: activePeriod || undefined, status: 'approved' }),
+        fetchStatements({ period: activePeriod || undefined, status: 'finalised' }),
+      ]);
+      const combined = [...approved.statements, ...finalised.statements].sort((a, b) =>
+        (b.approvedAt ?? b.updatedAt).localeCompare(a.approvedAt ?? a.updatedAt)
+      );
+      setApprovedHistory(combined);
+    } catch (err) {
+      setHistoryError(
+        err instanceof Error ? err.message : 'Unable to load the saved approval history.'
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadApprovedHistory(period);
+  }, [loadApprovedHistory, period]);
+
   const selected = useMemo(
     () => statements.find((statement) => statement.id === selectedId) ?? null,
     [statements, selectedId]
   );
+
+  /* The queue split by qualification, and the subset bulk approval may act
+   * on: qualified, awaiting approval and carrying no blocking error. The
+   * server re-checks the transition and the errors on every statement. */
+  const qualifiedStatements = statements.filter(isQualified);
+  const unqualifiedStatements = statements.filter((statement) => !isQualified(statement));
+  const approvableStatements = statements.filter(
+    (statement) =>
+      statement.status === 'pending_approval' && isQualified(statement) && !hasBlockingError(statement)
+  );
+  const blockedQualifiedPendingCount = statements.filter(
+    (statement) =>
+      statement.status === 'pending_approval' && isQualified(statement) && hasBlockingError(statement)
+  ).length;
+  const notQualifiedPendingCount = statements.filter(
+    (statement) => statement.status === 'pending_approval' && !isQualified(statement)
+  ).length;
 
   useEffect(() => {
     if (!selectedId) {
@@ -167,17 +235,83 @@ export default function RemunerationApprovalsPage() {
       });
       setNotice(
         status === 'approved'
-          ? 'Statement approved and recorded in the audit trail.'
+          ? 'Statement approved, saved to the database and listed in the saved approval history below.'
           : status === 'rejected'
           ? 'Statement rejected. The reason is recorded for audit.'
-          : 'Statement finalised for payroll.'
+          : 'Statement finalised for payroll and saved to the database.'
       );
       setRejectReason('');
       await load(period, filter);
+      await loadApprovedHistory(period);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update the statement.');
     } finally {
       setWorking(false);
+    }
+  };
+
+  /* Approves every qualified statement awaiting approval in the current
+   * queue, one at a time through the same status endpoint used for a single
+   * approval (transition, blocking-error guard, audit trail and
+   * remuneration-service sync included). Managers who did not qualify a
+   * tier, and qualified managers still carrying a validation error, are
+   * left untouched. */
+  const approveAllQualified = async () => {
+    if (bulkApproving || approvableStatements.length === 0) return;
+
+    const confirmed = confirm(
+      `Approve ${approvableStatements.length} qualified statement(s) awaiting approval` +
+        `${period ? ` for ${formatMonth(period)}` : ''}?\n\n` +
+        `Managers who did not qualify a tier (${notQualifiedPendingCount} awaiting approval) ` +
+        `will not be approved.` +
+        (blockedQualifiedPendingCount > 0
+          ? `\n${blockedQualifiedPendingCount} qualified statement(s) with validation errors will also be skipped.`
+          : '')
+    );
+    if (!confirmed) return;
+
+    const eligible = approvableStatements;
+    setBulkApproving(true);
+    setBulkProgress({ done: 0, total: eligible.length });
+    setError(null);
+    setNotice(null);
+
+    let approved = 0;
+    const failures: { name: string; message: string }[] = [];
+
+    for (const [index, statement] of eligible.entries()) {
+      try {
+        await updateStatementStatus(statement.id, {
+          status: 'approved',
+          actor: 'Administrator',
+        });
+        approved += 1;
+      } catch (err) {
+        failures.push({
+          name: statement.managerName,
+          message: err instanceof Error ? err.message : 'Unable to approve the statement.',
+        });
+      }
+      setBulkProgress({ done: index + 1, total: eligible.length });
+    }
+
+    setBulkApproving(false);
+    setBulkProgress(null);
+    await load(period, filter);
+    await loadApprovedHistory(period);
+
+    if (failures.length > 0) {
+      setError(
+        `Approved ${approved} of ${eligible.length} qualified statement(s). ${failures.length} ` +
+          `could not be approved: ${failures.map((failure) => `${failure.name} (${failure.message})`).join('; ')}`
+      );
+    } else {
+      setNotice(
+        `Approved all ${approved} qualified statement(s) and saved them to the database — they are listed in the saved approval history below.` +
+          (notQualifiedPendingCount > 0
+            ? ` ${notQualifiedPendingCount} manager(s) who did not qualify a tier were not approved — export them separately for follow-up.`
+            : '')
+      );
     }
   };
 
@@ -188,6 +322,14 @@ export default function RemunerationApprovalsPage() {
     [selected]
   );
 
+  const selectFromHistory = (statement: RemunerationStatement) => {
+    if (bulkApproving) return;
+    setPeriod(statement.period);
+    setFilter('all');
+    setSelectedId(statement.id);
+    setNotice(null);
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -195,39 +337,69 @@ export default function RemunerationApprovalsPage() {
         title="Approval workflow"
         description="Verify the calculation, approve the figures and finalise them for payroll. Every action is written to the audit trail with the actor and the time."
         actions={
-          <>
-            <select
-              value={period}
-              onChange={(event) => setPeriod(event.target.value)}
-              className="rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
-            >
-              <option value="">All periods</option>
-              {periodList(18).map((item) => (
-                <option key={item} value={item}>
-                  {formatMonth(item)}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={exportToExcel}
-              disabled={statements.length === 0}
-              className="rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-sm outline-none hover:bg-gray-50 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-            >
-              Export to Excel
-            </button>
-            <select
-              value={filter}
-              onChange={(event) => setFilter(event.target.value as StatementStatus | 'all')}
-              className="rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
-            >
-              {FILTERS.map((option) => (
-                <option key={option.key} value={option.key}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </>
+          <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between w-full sm:w-auto">
+            <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
+              <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                Pay period
+              </label>
+              <select
+                value={period}
+                onChange={(event) => setPeriod(event.target.value)}
+                disabled={bulkApproving}
+                className="rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+              >
+                <option value="">All periods</option>
+                {periodList(18).map((item) => (
+                  <option key={item} value={item}>
+                    {formatMonth(item)}
+                  </option>
+                ))}
+              </select>
+              <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                Status
+              </label>
+              <select
+                value={filter}
+                onChange={(event) => setFilter(event.target.value as StatementStatus | 'all')}
+                disabled={bulkApproving}
+                className="rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+              >
+                {FILTERS.map((option) => (
+                  <option key={option.key} value={option.key}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-wrap gap-2 w-full sm:w-auto justify-end">
+              <PrimaryButton
+                onClick={approveAllQualified}
+                disabled={bulkApproving || approvableStatements.length === 0}
+              >
+                {bulkApproving && bulkProgress
+                  ? `Approving ${bulkProgress.done}/${bulkProgress.total}…`
+                  : `Approve all qualified (${approvableStatements.length})`}
+              </PrimaryButton>
+              <button
+                type="button"
+                onClick={() => downloadStatementsCsv(qualifiedStatements, 'qualified')}
+                disabled={qualifiedStatements.length === 0 || bulkApproving}
+                title="Export managers who qualified in a tier"
+                className={headerOutlineButtonClass}
+              >
+                Export qualified ({qualifiedStatements.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadStatementsCsv(unqualifiedStatements, 'not-qualified')}
+                disabled={unqualifiedStatements.length === 0 || bulkApproving}
+                title="Export managers who did not qualify a tier"
+                className={headerOutlineButtonClass}
+              >
+                Export not qualified ({unqualifiedStatements.length})
+              </button>
+            </div>
+          </div>
         }
       />
 
@@ -243,7 +415,7 @@ export default function RemunerationApprovalsPage() {
         <aside>
           <SectionCard
             title="Queue"
-            description={`${counts.pendingApproval} awaiting approval · ${counts.approved} approved · ${counts.finalised} finalised`}
+            description={`${counts.pendingApproval} awaiting approval · ${counts.approved} approved · ${counts.finalised} finalised · ${qualifiedStatements.length} qualified · ${unqualifiedStatements.length} not qualified`}
           >
             {loading ? (
               <LoadingState label="Loading statements…" />
@@ -392,12 +564,12 @@ export default function RemunerationApprovalsPage() {
                   <div className="flex flex-wrap gap-3">
                     {selected.status === 'pending_approval' ? (
                       <>
-                        <SecondaryButton onClick={() => act('rejected')} disabled={working}>
+                        <SecondaryButton onClick={() => act('rejected')} disabled={working || bulkApproving}>
                           Reject
                         </SecondaryButton>
                         <PrimaryButton
                           onClick={() => act('approved')}
-                          disabled={working || blockingErrors.length > 0}
+                          disabled={working || bulkApproving || blockingErrors.length > 0}
                         >
                           Approve
                         </PrimaryButton>
@@ -406,18 +578,18 @@ export default function RemunerationApprovalsPage() {
                     {selected.status === 'approved' ? (
                       <PrimaryButton
                         onClick={() => act('finalised')}
-                        disabled={working || blockingErrors.length > 0}
+                        disabled={working || bulkApproving || blockingErrors.length > 0}
                       >
                         Finalise for payroll
                       </PrimaryButton>
                     ) : null}
                     {selected.status === 'rejected' ? (
-                      <PrimaryButton onClick={() => act('pending_approval')} disabled={working}>
+                      <PrimaryButton onClick={() => act('pending_approval')} disabled={working || bulkApproving}>
                         Return for review
                       </PrimaryButton>
                     ) : null}
                     {selected.status === 'draft' ? (
-                      <PrimaryButton onClick={() => act('pending_approval')} disabled={working}>
+                      <PrimaryButton onClick={() => act('pending_approval')} disabled={working || bulkApproving}>
                         Submit for approval
                       </PrimaryButton>
                     ) : null}
@@ -508,6 +680,109 @@ export default function RemunerationApprovalsPage() {
           )}
         </div>
       </div>
+
+      <SectionCard
+        title="Approved statements — saved history"
+        description={`${approvedHistory.length} approved/finalised statement(s) ${
+          period ? `for ${formatMonth(period)}` : 'across all periods'
+        } · saved to the database when approved and kept after reloads and recalculations. Select a row to reopen it.`}
+        actions={
+          <button
+            type="button"
+            onClick={() => downloadStatementsCsv(approvedHistory, 'approved')}
+            disabled={approvedHistory.length === 0 || historyLoading || bulkApproving}
+            className={headerOutlineButtonClass}
+          >
+            Export approved ({approvedHistory.length})
+          </button>
+        }
+      >
+        {historyLoading ? (
+          <LoadingState label="Loading the saved approval history…" />
+        ) : historyError ? (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
+            <p>{historyError}</p>
+            <SecondaryButton onClick={() => loadApprovedHistory(period)} className="mt-3">
+              Retry
+            </SecondaryButton>
+          </div>
+        ) : approvedHistory.length === 0 ? (
+          <EmptyState
+            title="No approved statements saved yet"
+            description="Approved and finalised statements are saved to the database and listed here, so they can be reopened and exported after this page is reloaded."
+          />
+        ) : (
+          <div className="max-h-[480px] overflow-auto">
+            <table className="w-full min-w-[900px] text-sm">
+              <thead>
+                <tr className="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500 dark:border-gray-600 dark:text-gray-400">
+                  <th className="pb-3 pr-4 font-semibold">Manager</th>
+                  <th className="pb-3 pr-4 font-semibold">Role</th>
+                  <th className="pb-3 pr-4 font-semibold">Tier</th>
+                  <th className="pb-3 pr-4 font-semibold">Period</th>
+                  <th className="pb-3 pr-4 font-semibold">Status</th>
+                  <th className="pb-3 pr-4 text-right font-semibold">Net cash pay</th>
+                  <th className="pb-3 pr-4 text-right font-semibold">Company cost</th>
+                  <th className="pb-3 font-semibold">Approved</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                {approvedHistory.map((statement) => (
+                  <tr
+                    key={statement.id}
+                    className={
+                      selectedId === statement.id ? 'bg-brand-50/60 dark:bg-brand-500/10' : ''
+                    }
+                  >
+                    <td className="py-3 pr-4">
+                      <button
+                        type="button"
+                        onClick={() => selectFromHistory(statement)}
+                        className="text-left font-medium text-gray-900 hover:text-brand-600 dark:text-white dark:hover:text-brand-300"
+                      >
+                        {statement.managerName}
+                      </button>
+                      <p className="text-xs text-gray-400 dark:text-gray-500">
+                        {statement.scopeLabel}
+                      </p>
+                    </td>
+                    <td className="py-3 pr-4 text-gray-600 dark:text-gray-300">
+                      {statement.roleName}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <TierBadge
+                        tier={statement.qualification.tier}
+                        label={statement.qualification.label}
+                        proposed={statement.qualification.status === 'proposed'}
+                      />
+                    </td>
+                    <td className="py-3 pr-4 text-gray-600 dark:text-gray-300">
+                      {formatMonth(statement.period)}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <StatusBadge status={statement.status} />
+                    </td>
+                    <td className="py-3 pr-4 text-right font-semibold tabular-nums text-gray-900 dark:text-white">
+                      {formatZMW(statement.netCashPay)}
+                    </td>
+                    <td className="py-3 pr-4 text-right tabular-nums text-gray-600 dark:text-gray-300">
+                      {formatZMW(statement.totalCompanyCost)}
+                    </td>
+                    <td className="py-3 text-gray-600 dark:text-gray-300">
+                      {statement.approvedBy ?? '—'}
+                      {statement.approvedAt ? (
+                        <span className="block text-xs text-gray-400 dark:text-gray-500">
+                          {new Date(statement.approvedAt).toLocaleString('en-GB')}
+                        </span>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SectionCard>
     </div>
   );
 }

@@ -260,7 +260,11 @@ export interface SummaryResponse {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const isGet = !init?.method || init.method.toUpperCase() === 'GET';
   const response = await fetch(path, {
+    /* Approval history must reflect the database on every load, never a
+     * cached snapshot from before the approval was saved. */
+    ...(isGet ? { cache: 'no-store' as const } : {}),
     ...init,
     headers: {
       'Content-Type': 'application/json',

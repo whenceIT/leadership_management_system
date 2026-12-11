@@ -90,7 +90,17 @@ export async function POST(request: NextRequest) {
     );
 
     const now = new Date().toISOString();
-    const status: StatementStatus = body.status ?? 'pending_approval';
+    /* Recalculating a statement replaces its figures, never its approval.
+     * An approved or finalised statement keeps that status (and its approval
+     * record) even though callers submit recalculations as pending_approval;
+     * without this, re-running the calculator silently un-approves
+     * payroll-ready statements that were already saved and audited. */
+    const requestedStatus: StatementStatus = body.status ?? 'pending_approval';
+    const statusPreserved =
+      existing !== undefined &&
+      (existing.status === 'approved' || existing.status === 'finalised') &&
+      existing.status !== requestedStatus;
+    const status: StatementStatus = statusPreserved ? existing.status : requestedStatus;
     const statement: RemunerationStatement = {
       ...computation,
       id: existing?.id ?? makeId('stmt'),
@@ -111,7 +121,7 @@ export async function POST(request: NextRequest) {
       managerId: statement.managerId,
       action: existing ? 'statement.recalculated' : 'statement.created',
       actor: statement.createdBy,
-      detail: `${statement.managerName} — ${statement.roleName}, ${statement.qualification.label}, net ${statement.netCashPay.toLocaleString('en-ZM')}.`,
+      detail: `${statement.managerName} — ${statement.roleName}, ${statement.qualification.label}, net ${statement.netCashPay.toLocaleString('en-ZM')}.${statusPreserved ? ` Status preserved as ${status.replace('_', ' ')} after recalculation.` : ''}`,
       at: now,
     });
 

@@ -53,10 +53,10 @@ export const PAY_BLOCKS: Record<string, PayBlock> = {
   branch: {
     code: 'branch',
     grossPay: 19948,
-    referenceNetPay: 13000,
+    referenceNetPay: 13500,
     referenceDeductions: deductions(932, 186, 4524, 1305),
     referenceEmployerCosts: deductions(932, 186, 0, 1305),
-    referenceTotalCompanyCost: 23733,
+    referenceTotalCompanyCost: 26233,
     referenceHousing: 2500,
     allowances: [
       {
@@ -107,10 +107,10 @@ export const PAY_BLOCKS: Record<string, PayBlock> = {
   districtTop: {
     code: 'districtTop',
     grossPay: 30147,
-    referenceNetPay: 18500,
+    referenceNetPay: 18501,
     referenceDeductions: deductions(1342, 282, 8051, 1972),
     referenceEmployerCosts: deductions(1342, 282, 0, 1972),
-    referenceTotalCompanyCost: 34938,
+    referenceTotalCompanyCost: 35021,
     referenceHousing: 3000,
     allowances: [
       {
@@ -128,7 +128,7 @@ export const PAY_BLOCKS: Record<string, PayBlock> = {
     referenceNetPay: 20000,
     referenceDeductions: deductions(1342, 306, 8946, 2142),
     referenceEmployerCosts: deductions(1342, 306, 0, 2142),
-    referenceTotalCompanyCost: 41134,
+    referenceTotalCompanyCost: 42167,
     referenceHousing: 4500,
     allowances: [
       {
@@ -146,7 +146,7 @@ export const PAY_BLOCKS: Record<string, PayBlock> = {
     referenceNetPay: 25001,
     referenceDeductions: deductions(1342, 467, 11930, 2706),
     referenceEmployerCosts: deductions(1342, 467, 0, 2706),
-    referenceTotalCompanyCost: 49844,
+    referenceTotalCompanyCost: 51001,
     referenceHousing: 4500,
     allowances: [
       {
@@ -178,7 +178,7 @@ export const PAY_BLOCKS: Record<string, PayBlock> = {
     referenceNetPay: 30005,
     referenceDeductions: deductions(1342, 467, 11930, 3271),
     referenceEmployerCosts: deductions(1342, 467, 0, 3271),
-    referenceTotalCompanyCost: 54958,
+    referenceTotalCompanyCost: 56441,
     referenceHousing: 4500,
     allowances: [
       {
