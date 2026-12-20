@@ -606,11 +606,7 @@ export default function ManagerGuidanceSheet({ input }: { input?: any }) {
       </div>
     );
 
-    if (recommendations.length === 0) return (
-      <div className="flex flex-col items-center justify-center py-10 text-center">
-        <p className="text-sm text-slate-500 dark:text-slate-400">No poor performance found</p>
-      </div>
-    );
+    if (recommendations.length === 0) return <Skeleton />;
 
     const filtered = tab === 'all' ? recommendations
       : recommendations.filter((r) => r.severity === tab);
