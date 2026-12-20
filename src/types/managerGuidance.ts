@@ -113,6 +113,7 @@ export interface ManagerContext {
   userId: number;
   officeId: number;
   provinceId: number;
+  districtId?: number;
   positionId: number;
   positionName: string;
   userTier: ManagerRoleTier;

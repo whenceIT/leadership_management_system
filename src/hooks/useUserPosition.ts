@@ -1,7 +1,62 @@
 'use client';
+'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { getUserData } from '@/utils/userContext';
+
+// ─── Tier / role resolution ───────────────────────────────────────────────────
+// Single source of truth used by the hook's return value and by any consumer
+// that needs to know the logged-in user's management scope.
+
+export type ManagerRoleTier = 'institution' | 'province' | 'district' | 'branch';
+
+/**
+ * Maps job_position integer → management tier.
+ * This is the primary signal — the `tier` string column is often null for DMs.
+ *
+ * | job_position | Role                          | Tier        |
+ * |--------------|-------------------------------|-------------|
+ * | 1            | General Operations Manager    | institution |
+ * | 2            | Provincial Manager            | province    |
+ * | 3            | District Regional Manager     | district    |
+ * | 4            | District Manager              | district    |
+ * | 5            | Branch Manager                | branch      |
+ * | 16           | General Operations Admin      | institution |
+ * | 20           | Executive Chairperson         | institution |
+ * | 21           | Loan Consultant               | branch      |
+ */
+export function tierFromPositionId(positionId: number | null | undefined): ManagerRoleTier | null {
+  switch (positionId) {
+    case 1: case 16: case 20: return 'institution';
+    case 2:                   return 'province';
+    case 3: case 4:           return 'district';
+    case 5: case 21:          return 'branch';
+    default:                  return null;
+  }
+}
+
+/**
+ * Falls back to the `tier` / `userTier` string when positionId is unknown.
+ */
+export function tierFromString(tierStr: string | null | undefined): ManagerRoleTier {
+  if (!tierStr) return 'branch';
+  const t = tierStr.toLowerCase();
+  if (t.includes('executive') || t.includes('chairperson') || t.includes('institution')) return 'institution';
+  if (t.includes('province') || t.includes('regional')) return 'province';
+  if (t.includes('district')) return 'district';
+  return 'branch';
+}
+
+/**
+ * Authoritative tier resolver: positionId first, tier string second.
+ */
+export function resolveManagerTier(
+  positionId: number | null | undefined,
+  tierStr:    string | null | undefined,
+): ManagerRoleTier {
+  return tierFromPositionId(positionId) ?? tierFromString(tierStr);
+}
+
 
 // Custom event names for impersonation sync
 export const IMPERSONATION_STARTED_EVENT = 'impersonation:started';
@@ -529,7 +584,9 @@ export function useUserPosition() {
     user,
     positionId,
     positionName,
-    userTier, // User's current tier
+    userTier,
+    /** Authoritative tier derived from job_position first, tier string second. */
+    resolvedTier: resolveManagerTier(positionId, userTier),
     positions,
     isLoading,
     refreshPosition: syncAndGetPosition,

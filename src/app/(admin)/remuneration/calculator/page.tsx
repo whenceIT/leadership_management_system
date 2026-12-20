@@ -424,33 +424,6 @@ export default function RemunerationCalculatorPage() {
               <span className="self-center text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap hidden sm:inline">
                 {formatPeriodRange(period)}
               </span>
-              {allCalculated && (
-                <SecondaryButton
-                  type="button"
-                  onClick={downloadResultsCsv}
-                  disabled={!allCalculated || calculating || saving}
-                >
-                  Export results
-                </SecondaryButton>
-              )}
-              <SecondaryButton
-                onClick={() => setRows([])}
-                disabled={rows.length === 0 || calculating || saving}
-              >
-                Clear results
-              </SecondaryButton>
-              <SecondaryButton
-                onClick={submitAll}
-                disabled={saving || !allCalculated || allSaved || rows.length === 0}
-              >
-                {saving ? 'Submitting…' : 'Submit all for approval'}
-              </SecondaryButton>
-              <PrimaryButton
-                onClick={calculateAll}
-                disabled={calculating || filteredManagers.length === 0}
-              >
-                {calculating ? 'Calculating all…' : 'Calculate all statements'}
-              </PrimaryButton>
             </div>
           </div>
         }

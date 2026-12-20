@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useManagerGuidance } from '@/hooks/useManagerGuidance';
 import { useAutoManagerGuidanceInput } from '@/hooks/useAutoManagerGuidanceInput';
 import { useLoading } from '@/context/LoadingContext';
+import { useOffice } from '@/hooks/useOffice';
 import type { ManagerGuidanceRecommendation, GuidanceSeverity } from '@/types/managerGuidance';
 
 function formatDateRange(start?: string, end?: string): string | null {
@@ -181,7 +182,7 @@ function ConsultantCard({
   const sev = SEV[rec.severity];
   const [expanded, setExpanded] = useState(false);
   const pct = rec.target && typeof rec.target === 'number' && rec.currentValue && typeof rec.currentValue === 'number'
-    ? Math.round((rec.currentValue / rec.target) * 100) : null;
+    ? Math.min(100, Math.round((rec.currentValue / rec.target) * 100)) : null;
 
   return (
     <div className={`relative rounded-xl border overflow-hidden transition-all duration-200 ${sev.cardBorder} bg-white dark:bg-slate-900 group hover:shadow-md`}>
@@ -390,8 +391,13 @@ export default function ManagerGuidanceSheet({ input }: { input?: any }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [tab, setTab] = useState<'all' | 'critical' | 'high'>('all');
-
   const [drillPath, setDrillPath] = useState<string[]>([]);
+
+  // Reset drill path when tab changes so stale paths don't linger across tiers
+  const handleTabChange = useCallback((next: 'all' | 'critical' | 'high') => {
+    setTab(next);
+    setDrillPath([]);
+  }, []);
 
   const seenSignaturesRef = useRef<Set<string>>(new Set());
   const userDismissedRef = useRef(false);
@@ -401,6 +407,53 @@ export default function ManagerGuidanceSheet({ input }: { input?: any }) {
   const effectiveInput = input ?? autoInput;
   const { recommendations, isLoading, error, hasCritical, activeCount, criticalCount } = useManagerGuidance(effectiveInput ?? undefined);
   const dateRangeLabel = formatDateRange(effectiveInput?.dateRange?.startDate, effectiveInput?.dateRange?.endDate);
+
+  // ── offices list — source of truth for scope filtering ──
+  const { offices } = useOffice();
+
+  const userTier     = effectiveInput?.managerContext?.userTier ?? 'institution';
+  const userOfficeId = effectiveInput?.managerContext?.officeId  ?? 0;
+  const userDistrictId = effectiveInput?.managerContext?.districtId ?? 0;
+  const userProvinceId = effectiveInput?.managerContext?.provinceId ?? 0;
+
+  /**
+   * Set of office IDs the current user is authorised to see, resolved from
+   * the offices list using the user's own district_id / province_id / office_id.
+   * An empty set means "no restriction" (institution tier).
+   */
+  const allowedOfficeIds = useMemo(() => {
+    if (offices.length === 0) return new Set<number>();
+
+    switch (userTier) {
+      case 'branch':
+        // Branch manager — only their own office
+        return userOfficeId > 0
+          ? new Set([userOfficeId])
+          : new Set<number>();
+
+      case 'district':
+        // District manager — all offices whose district_id matches
+        if (userDistrictId <= 0) return new Set<number>();
+        return new Set(
+          offices
+            .filter((o) => Number(o.districtId ?? (o as any).district_id) === userDistrictId)
+            .map((o) => Number(o.id))
+        );
+
+      case 'province':
+        // Province manager — all offices whose province_id matches
+        if (userProvinceId <= 0) return new Set<number>();
+        return new Set(
+          offices
+            .filter((o) => Number(o.provinceId ?? (o as any).province_id) === userProvinceId)
+            .map((o) => Number(o.id))
+        );
+
+      default:
+        // Institution — no restriction, empty set signals "allow all"
+        return new Set<number>();
+    }
+  }, [offices, userTier, userOfficeId, userDistrictId, userProvinceId]);
 
   // ── navigation helpers ──
 
@@ -443,9 +496,16 @@ export default function ManagerGuidanceSheet({ input }: { input?: any }) {
       : recommendations.filter((r) => r.severity === tab);
 
     for (const rec of filtered) {
+      // ── Scope guard: skip recs that don't belong to this user's offices ──
+      // allowedOfficeIds is empty only for institution tier (no restriction).
+      if (allowedOfficeIds.size > 0 && rec.consultantId !== undefined) {
+        const recOfficeId = Number(rec.office?.id ?? (rec as any).officeId ?? 0);
+        if (recOfficeId > 0 && !allowedOfficeIds.has(recOfficeId)) continue;
+      }
+
       const pName = rec.province?.name || rec.provinceName || 'Unknown Province';
       const dName = rec.district?.name || rec.districtName || 'Unknown District';
-      const oName = rec.office?.name || rec.officeName || 'Unknown Office';
+      const oName = rec.office?.name  || rec.officeName   || 'Unknown Office';
 
       let pNode = provinces.get(pName);
       if (!pNode) { pNode = { districts: new Map(), worstSeverity: 'healthy' }; provinces.set(pName, pNode); }
@@ -462,16 +522,27 @@ export default function ManagerGuidanceSheet({ input }: { input?: any }) {
       oNode.consultants.push({
         rec,
         givenOut: typeof rec.currentValue === 'number' ? rec.currentValue : 0,
-        target: typeof rec.target === 'number' ? rec.target : 0,
-        pdua: rec.issues.some((i) => i.includes('PDUA')) ? 0.3 : 0,
-        stillUncollected: rec.issues.some((i) => i.includes('still uncollected')) ? 5000 : 0,
-        totalUncollected: rec.issues.some((i) => i.includes('total uncollected')) ? 10000 : 0,
+        target:   typeof rec.target       === 'number' ? rec.target       : 0,
+        pdua:               rec.issues.some((i) => i.includes('PDUA'))              ? 0.3   : 0,
+        stillUncollected:   rec.issues.some((i) => i.includes('still uncollected')) ? 5000  : 0,
+        totalUncollected:   rec.issues.some((i) => i.includes('total uncollected')) ? 10000 : 0,
         issues: rec.issues,
-        band: rec.band,
+        band:   rec.band,
       });
     }
     return provinces;
-  }, [recommendations, tab]);
+  }, [recommendations, tab, allowedOfficeIds]);
+
+  // Entry-point names for province/district tiers — first entry in the tree
+  const entryProvinceName = useMemo(() => {
+    if (userTier === 'institution') return null;
+    return grouped.keys().next().value ?? null;
+  }, [userTier, grouped]);
+
+  const entryDistrictName = useMemo(() => {
+    if (userTier !== 'district' || !entryProvinceName) return null;
+    return grouped.get(entryProvinceName)?.districts.keys().next().value ?? null;
+  }, [userTier, entryProvinceName, grouped]);
 
   const criticalRecs = recommendations.filter((r) => r.severity === 'critical' || r.severity === 'high');
 
@@ -554,80 +625,196 @@ export default function ManagerGuidanceSheet({ input }: { input?: any }) {
       <div className="space-y-1">
         <StatsBar criticalCount={criticalCount} activeCount={activeCount} />
 
-        {/* ─── Drill level: provinces ─── */}
-        {!drillPath[0] && (
-          <div className="space-y-1">
-            {Array.from(grouped.entries()).map(([provinceName, pNode]) => {
-              const pCount = Array.from(pNode.districts.values())
-                .reduce((a, d) => a + Array.from(d.offices.values()).reduce((b, o) => b + o.consultants.length, 0), 0);
-
-              return (
-                <DrillRow
-                  key={provinceName} label={provinceName} count={pCount}
-                  sev={pNode.worstSeverity}
-                  onPress={() => setDrillPath([provinceName])}
-                />
-              );
-            })}
-          </div>
-        )}
-
-        {drillPath[0] && (
+        {/* ─────────────────────────────────────────────────────────────────
+            INSTITUTION tier: province → district → office → consultants
+        ───────────────────────────────────────────────────────────────── */}
+        {userTier === 'institution' && (
           <>
-            <DrillHeader title={drillPath[0]} onBack={() => setDrillPath([])} />
-
-            {/* ─── Drill level: districts ─── */}
-            {!drillPath[1] && (
+            {/* Level 0: province list */}
+            {!drillPath[0] && (
               <div className="space-y-1">
-                {Array.from(grouped.get(drillPath[0])!.districts.entries()).map(([districtName, dNode]) => {
-                  const dCount = Array.from(dNode.offices.values()).reduce((a, o) => a + o.consultants.length, 0);
-
+                {Array.from(grouped.entries()).map(([provinceName, pNode]) => {
+                  const pCount = Array.from(pNode.districts.values())
+                    .reduce((a, d) => a + Array.from(d.offices.values()).reduce((b, o) => b + o.consultants.length, 0), 0);
                   return (
-                    <DrillRow
-                      key={districtName} label={districtName} count={dCount}
-                      sev={dNode.worstSeverity}
-                      onPress={() => setDrillPath([drillPath[0]!, districtName])}
-                    />
+                    <DrillRow key={provinceName} label={provinceName} count={pCount}
+                      sev={pNode.worstSeverity} onPress={() => setDrillPath([provinceName])} />
                   );
                 })}
               </div>
             )}
 
-            {drillPath[0] && drillPath[1] && (
-              <>
-                <DrillHeader title={drillPath[1]} onBack={() => setDrillPath(drillPath.slice(0, -1))} />
-
-                {/* ─── Drill level: offices ─── */}
-                {!drillPath[2] && (
+            {/* Level 1: district list */}
+            {drillPath[0] && !drillPath[1] && (() => {
+              const pNode = grouped.get(drillPath[0]);
+              if (!pNode) return null;
+              return (
+                <>
+                  <DrillHeader title={drillPath[0]} onBack={() => setDrillPath([])} />
                   <div className="space-y-1">
-                    {Array.from(grouped.get(drillPath[0])!.districts.get(drillPath[1])!.offices.entries()).map(([officeName, oNode]) => {
+                    {Array.from(pNode.districts.entries()).map(([districtName, dNode]) => {
+                      const dCount = Array.from(dNode.offices.values()).reduce((a, o) => a + o.consultants.length, 0);
                       return (
-                        <DrillRow
-                          key={officeName} label={officeName} count={oNode.consultants.length}
-                          sev={oNode.worstSeverity}
-                          onPress={() => setDrillPath([drillPath[0]!, drillPath[1]!, officeName])}
-                        />
+                        <DrillRow key={districtName} label={districtName} count={dCount}
+                          sev={dNode.worstSeverity} onPress={() => setDrillPath([drillPath[0]!, districtName])} />
                       );
                     })}
                   </div>
-                )}
+                </>
+              );
+            })()}
 
-                {drillPath[0] && drillPath[1] && drillPath[2] && (
-                  <>
-                    <DrillHeader title={drillPath[2]} onBack={() => setDrillPath(drillPath.slice(0, -1))} />
+            {/* Level 2: office list */}
+            {drillPath[0] && drillPath[1] && !drillPath[2] && (() => {
+              const dNode = grouped.get(drillPath[0])?.districts.get(drillPath[1]);
+              if (!dNode) return null;
+              return (
+                <>
+                  <DrillHeader title={drillPath[1]} onBack={() => setDrillPath(drillPath.slice(0, -1))} />
+                  <div className="space-y-1">
+                    {Array.from(dNode.offices.entries()).map(([officeName, oNode]) => (
+                      <DrillRow key={officeName} label={officeName} count={oNode.consultants.length}
+                        sev={oNode.worstSeverity} onPress={() => setDrillPath([drillPath[0]!, drillPath[1]!, officeName])} />
+                    ))}
+                  </div>
+                </>
+              );
+            })()}
 
-                    {/* ─── Drill level: consultants ─── */}
-                    <div className="space-y-2 pt-1">
-                      {grouped.get(drillPath[0])!.districts.get(drillPath[1])!.offices.get(drillPath[2])!.consultants.map((node) => (
-                        <ConsultantCard key={node.rec.id} node={node} onNavigate={navigateToRoute} />
-                      ))}
-                    </div>
-                  </>
-                )}
-              </>
-            )}
+            {/* Level 3: consultant cards */}
+            {drillPath[0] && drillPath[1] && drillPath[2] && (() => {
+              const oNode = grouped.get(drillPath[0])?.districts.get(drillPath[1])?.offices.get(drillPath[2]);
+              if (!oNode) return null;
+              return (
+                <>
+                  <DrillHeader title={drillPath[2]} onBack={() => setDrillPath(drillPath.slice(0, -1))} />
+                  <div className="space-y-2 pt-1">
+                    {oNode.consultants.map((node) => (
+                      <ConsultantCard key={node.rec.id} node={node} onNavigate={navigateToRoute} />
+                    ))}
+                  </div>
+                </>
+              );
+            })()}
           </>
         )}
+
+        {/* ─────────────────────────────────────────────────────────────────
+            PROVINCE tier: district → office → consultants (province implicit)
+        ───────────────────────────────────────────────────────────────── */}
+        {userTier === 'province' && entryProvinceName && (() => {
+          const pNode = grouped.get(entryProvinceName);
+          if (!pNode) return <p className="text-sm text-slate-400 text-center py-6">No data for your province.</p>;
+
+          // Level 0: district list
+          if (!drillPath[0]) return (
+            <div className="space-y-1">
+              {Array.from(pNode.districts.entries()).map(([districtName, dNode]) => {
+                const dCount = Array.from(dNode.offices.values()).reduce((a, o) => a + o.consultants.length, 0);
+                return (
+                  <DrillRow key={districtName} label={districtName} count={dCount}
+                    sev={dNode.worstSeverity} onPress={() => setDrillPath([districtName])} />
+                );
+              })}
+            </div>
+          );
+
+          // Level 1: office list
+          if (drillPath[0] && !drillPath[1]) {
+            const dNode = pNode.districts.get(drillPath[0]);
+            if (!dNode) return null;
+            return (
+              <>
+                <DrillHeader title={drillPath[0]} onBack={() => setDrillPath([])} />
+                <div className="space-y-1">
+                  {Array.from(dNode.offices.entries()).map(([officeName, oNode]) => (
+                    <DrillRow key={officeName} label={officeName} count={oNode.consultants.length}
+                      sev={oNode.worstSeverity} onPress={() => setDrillPath([drillPath[0]!, officeName])} />
+                  ))}
+                </div>
+              </>
+            );
+          }
+
+          // Level 2: consultant cards
+          if (drillPath[0] && drillPath[1]) {
+            const oNode = pNode.districts.get(drillPath[0])?.offices.get(drillPath[1]);
+            if (!oNode) return null;
+            return (
+              <>
+                <DrillHeader title={drillPath[1]} onBack={() => setDrillPath(drillPath.slice(0, -1))} />
+                <div className="space-y-2 pt-1">
+                  {oNode.consultants.map((node) => (
+                    <ConsultantCard key={node.rec.id} node={node} onNavigate={navigateToRoute} />
+                  ))}
+                </div>
+              </>
+            );
+          }
+
+          return null;
+        })()}
+
+        {/* ─────────────────────────────────────────────────────────────────
+            DISTRICT tier: office → consultants (province & district implicit)
+        ───────────────────────────────────────────────────────────────── */}
+        {userTier === 'district' && entryProvinceName && entryDistrictName && (() => {
+          const dNode = grouped.get(entryProvinceName)?.districts.get(entryDistrictName);
+          if (!dNode) return <p className="text-sm text-slate-400 text-center py-6">No data for your district.</p>;
+
+          // Level 0: office list
+          if (!drillPath[0]) return (
+            <div className="space-y-1">
+              {Array.from(dNode.offices.entries()).map(([officeName, oNode]) => (
+                <DrillRow key={officeName} label={officeName} count={oNode.consultants.length}
+                  sev={oNode.worstSeverity} onPress={() => setDrillPath([officeName])} />
+              ))}
+            </div>
+          );
+
+          // Level 1: consultant cards
+          if (drillPath[0]) {
+            const oNode = dNode.offices.get(drillPath[0]);
+            if (!oNode) return null;
+            return (
+              <>
+                <DrillHeader title={drillPath[0]} onBack={() => setDrillPath([])} />
+                <div className="space-y-2 pt-1">
+                  {oNode.consultants.map((node) => (
+                    <ConsultantCard key={node.rec.id} node={node} onNavigate={navigateToRoute} />
+                  ))}
+                </div>
+              </>
+            );
+          }
+
+          return null;
+        })()}
+
+        {/* ─────────────────────────────────────────────────────────────────
+            BRANCH tier: consultant cards directly (no drill needed)
+        ───────────────────────────────────────────────────────────────── */}
+        {userTier === 'branch' && (() => {
+          // All recs belong to this manager's office — render cards directly.
+          const allConsultants: ConsultantNode[] = [];
+          grouped.forEach((pNode) =>
+            pNode.districts.forEach((dNode) =>
+              dNode.offices.forEach((oNode) =>
+                allConsultants.push(...oNode.consultants)
+              )
+            )
+          );
+          if (allConsultants.length === 0) return (
+            <p className="text-sm text-slate-400 text-center py-6">No flagged consultants in your office.</p>
+          );
+          return (
+            <div className="space-y-2 pt-1">
+              {allConsultants.map((node) => (
+                <ConsultantCard key={node.rec.id} node={node} onNavigate={navigateToRoute} />
+              ))}
+            </div>
+          );
+        })()}
       </div>
     );
   };
@@ -717,7 +904,7 @@ export default function ManagerGuidanceSheet({ input }: { input?: any }) {
                   ] as const).map(([key, label]) => (
                     <button
                       key={key}
-                      onClick={() => setTab(key)}
+                      onClick={() => handleTabChange(key)}
                       className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all duration-150 ${
                         tab === key
                           ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
