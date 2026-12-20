@@ -36,7 +36,7 @@ export interface ConsultantPerformance {
  * A consultant appears in the guidance sheet only when at least one condition below is true.
  */
 export const GUIDANCE_THRESHOLDS = {
-  /** Consultants below this `given_out` value are flagged as below band. */
+  /** Minimum monthly disbursement target. */
   BAND_GIVEN_OUT: 40000,
   /** PDUA below this is flagged as low. */
   PDUA_LOW: 0.40,
@@ -44,7 +44,36 @@ export const GUIDANCE_THRESHOLDS = {
   STILL_UNCOLLECTED_HIGH: 3000,
   /** total_uncollected above this is flagged as high. */
   TOTAL_UNCOLLECTED_HIGH: 8000,
+  /**
+   * From the second month onwards, previous-cycle outstanding (including interest)
+   * must be below this value to qualify for disbursements above the base target
+   * and to be considered "on target" at all.
+   */
+  COLLECTION_REQUIRED: 5000,
 } as const;
+
+/**
+ * Bonus disbursement tiers. Each LC who hits the threshold AND meets the
+ * collection requirement earns the corresponding net bonus.
+ */
+export const BONUS_TIERS = [
+  { threshold: 120_000, bonus: 4_000, label: 'K120,000+' },
+  { threshold: 80_000,  bonus: 3_000, label: 'K80,000+' },
+  { threshold: 50_000,  bonus: 1_000, label: 'K50,000+' },
+] as const;
+
+/** Derive which bonus tier (if any) an LC qualifies for given their disbursement amount. */
+export function getBonusTier(givenOut: number): typeof BONUS_TIERS[number] | null {
+  for (const tier of BONUS_TIERS) {
+    if (givenOut >= tier.threshold) return tier;
+  }
+  return null;
+}
+
+/** True when the LC's previous-cycle outstanding is low enough to allow higher disbursements. */
+export function meetsCollectionRequirement(stillUncollected: number): boolean {
+  return stillUncollected < GUIDANCE_THRESHOLDS.COLLECTION_REQUIRED;
+}
 
 export interface ManagerGuidanceRecommendation {
   id: string;
@@ -77,6 +106,22 @@ export interface ManagerGuidanceRecommendation {
   priority: number;
   createdAt: string;
   status: GuidanceStatus;
+  /**
+   * Whether the LC's previous-cycle outstanding is below K5,000, making them
+   * eligible to disburse above the base target and qualify for bonuses.
+   */
+  collectionEligible?: boolean;
+  /**
+   * Bonus analysis derived from the LC's disbursement and collection status.
+   */
+  bonusAnalysis?: {
+    currentTierLabel: string | null;
+    currentTierBonus: number | null;
+    nextTierLabel: string | null;
+    nextTierShortfall: number | null;
+    blockedByCollection: boolean;
+    stillUncollected: number;
+  };
 }
 
 /**

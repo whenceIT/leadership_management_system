@@ -4,9 +4,11 @@ import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation';
 import { useManagerGuidance } from '@/hooks/useManagerGuidance';
 import { useAutoManagerGuidanceInput } from '@/hooks/useAutoManagerGuidanceInput';
+import { useGuidanceBrief } from '@/hooks/useGuidanceBrief';
 import { useLoading } from '@/context/LoadingContext';
 import { useOffice } from '@/hooks/useOffice';
 import type { ManagerGuidanceRecommendation, GuidanceSeverity } from '@/types/managerGuidance';
+import type { GuidanceBriefResponse } from '@/hooks/useGuidanceBrief';
 
 function formatDateRange(start?: string, end?: string): string | null {
   if (!start || !end) return null;
@@ -291,6 +293,115 @@ function ConsultantCard({
                 </div>
               ))}
             </div>
+
+            {/* ── Performance Analysis panel ─────────────────────────────── */}
+            {rec.bonusAnalysis && (
+              <div className="mt-2 rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+                <div className="bg-slate-50 dark:bg-slate-800/60 px-3 py-1.5 flex items-center justify-between">
+                  <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    Performance Analysis
+                  </p>
+                  {rec.collectionEligible ? (
+                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                      ✓ Collection Eligible
+                    </span>
+                  ) : (
+                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                      ✗ Collection Gate Failed
+                    </span>
+                  )}
+                </div>
+
+                <div className="px-3 py-2 space-y-2">
+                  {/* Collection gate detail */}
+                  {rec.bonusAnalysis.blockedByCollection && (
+                    <div className="flex items-start gap-2 p-2 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
+                      <span className="text-base leading-none mt-0.5">🚫</span>
+                      <div>
+                        <p className="text-[11px] font-semibold text-red-700 dark:text-red-300">Disbursement cap active</p>
+                        <p className="text-[10px] text-red-600 dark:text-red-400 mt-0.5 leading-snug">
+                          Outstanding K{rec.bonusAnalysis.stillUncollected.toLocaleString()} exceeds the K5,000 collection
+                          requirement. LC is capped at the K40,000 base target and ineligible for bonuses until collections clear.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Bonus tier progress */}
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Bonus Tiers</p>
+                    {([
+                      { label: 'K50,000+', bonus: 1_000, threshold: 50_000 },
+                      { label: 'K80,000+', bonus: 3_000, threshold: 80_000 },
+                      { label: 'K120,000+', bonus: 4_000, threshold: 120_000 },
+                    ] as const).map((tier) => {
+                      const givenOut = typeof rec.currentValue === 'number' ? rec.currentValue : 0;
+                      const achieved = !rec.bonusAnalysis!.blockedByCollection && givenOut >= tier.threshold;
+                      const isNext = rec.bonusAnalysis!.nextTierLabel === tier.label;
+                      const shortfall = Math.max(0, tier.threshold - givenOut);
+                      const pct = Math.min(100, Math.round((givenOut / tier.threshold) * 100));
+                      return (
+                        <div key={tier.label} className={`rounded-lg p-2 border ${
+                          achieved
+                            ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800'
+                            : isNext && !rec.bonusAnalysis!.blockedByCollection
+                            ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800'
+                            : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
+                        }`}>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className={`text-[11px] font-semibold ${
+                              achieved ? 'text-emerald-700 dark:text-emerald-300'
+                              : isNext && !rec.bonusAnalysis!.blockedByCollection ? 'text-blue-700 dark:text-blue-300'
+                              : 'text-slate-500 dark:text-slate-400'
+                            }`}>
+                              {achieved ? '✓ ' : isNext && !rec.bonusAnalysis!.blockedByCollection ? '→ ' : ''}{tier.label}
+                            </span>
+                            <span className={`text-[11px] font-bold ${
+                              achieved ? 'text-emerald-600 dark:text-emerald-300'
+                              : 'text-slate-400 dark:text-slate-500'
+                            }`}>
+                              K{tier.bonus.toLocaleString()} bonus
+                            </span>
+                          </div>
+                          <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-1 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-700 ${
+                                achieved ? 'bg-emerald-500'
+                                : isNext && !rec.bonusAnalysis!.blockedByCollection ? 'bg-blue-500'
+                                : 'bg-slate-400'
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          {!achieved && (
+                            <p className="text-[9px] text-slate-400 dark:text-slate-500 mt-0.5">
+                              {rec.bonusAnalysis!.blockedByCollection
+                                ? 'Blocked by collection gate'
+                                : `K${shortfall.toLocaleString()} more needed`}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Portfolio takeover hint */}
+                  {rec.bonusAnalysis.blockedByCollection && (
+                    <div className="flex items-start gap-2 p-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
+                      <span className="text-base leading-none mt-0.5">🔄</span>
+                      <div>
+                        <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">Portfolio takeover option</p>
+                        <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5 leading-snug">
+                          A high-performing LC can temporarily absorb this portfolio until outstanding drops below K5,000,
+                          controlling defaults and unblocking this LC's growth capacity.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {rec.whatNeedsAttention && (
               <div className="mt-2 p-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
                 <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">{rec.whatNeedsAttention}</p>
@@ -339,6 +450,194 @@ function DrillHeader({ title, onBack }: { title: string; onBack: () => void }) {
         </svg>
       </button>
       <span className="flex-1 min-w-0 text-[13px] font-semibold text-slate-900 dark:text-white truncate">{title}</span>
+    </div>
+  );
+}
+
+// ─── Guidance Brief panel ─────────────────────────────────────────────────────
+
+const HEALTH_CONFIG: Record<
+  GuidanceBriefResponse['portfolioHealth'],
+  { bar: string; badge: string; badgeText: string; icon: string; label: string }
+> = {
+  critical:  { bar: 'bg-red-500',     badge: 'bg-red-100 dark:bg-red-900/40',     badgeText: 'text-red-700 dark:text-red-300',     icon: '🔴', label: 'Critical'  },
+  poor:      { bar: 'bg-orange-500',  badge: 'bg-orange-100 dark:bg-orange-900/40', badgeText: 'text-orange-700 dark:text-orange-300', icon: '🟠', label: 'Poor'      },
+  fair:      { bar: 'bg-yellow-500',  badge: 'bg-yellow-100 dark:bg-yellow-900/40', badgeText: 'text-yellow-700 dark:text-yellow-300', icon: '🟡', label: 'Fair'      },
+  good:      { bar: 'bg-emerald-400', badge: 'bg-emerald-100 dark:bg-emerald-900/40', badgeText: 'text-emerald-700 dark:text-emerald-300', icon: '🟢', label: 'Good'  },
+  excellent: { bar: 'bg-emerald-500', badge: 'bg-emerald-100 dark:bg-emerald-900/40', badgeText: 'text-emerald-700 dark:text-emerald-300', icon: '✨', label: 'Excellent' },
+};
+
+function BriefSkeleton() {
+  return (
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden mb-3 animate-pulse">
+      <div className="h-1 w-full bg-slate-200 dark:bg-slate-700" />
+      <div className="p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="h-3 w-24 rounded-full bg-slate-200 dark:bg-slate-700" />
+          <div className="h-5 w-16 rounded-full bg-slate-200 dark:bg-slate-700" />
+        </div>
+        <div className="h-2.5 w-full rounded-full bg-slate-200 dark:bg-slate-700" />
+        <div className="h-2.5 w-4/5 rounded-full bg-slate-200 dark:bg-slate-700" />
+        <div className="grid grid-cols-2 gap-2">
+          <div className="h-14 rounded-xl bg-slate-100 dark:bg-slate-800" />
+          <div className="h-14 rounded-xl bg-slate-100 dark:bg-slate-800" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GuidanceBrief({
+  brief, isLoading, error, onRefresh,
+}: {
+  brief: GuidanceBriefResponse | null;
+  isLoading: boolean;
+  error: string | null;
+  onRefresh: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  if (isLoading && !brief) return <BriefSkeleton />;
+
+  if (!brief) return null;
+
+  const hc = HEALTH_CONFIG[brief.portfolioHealth] ?? HEALTH_CONFIG.fair;
+  const isStub = brief.model === 'stub';
+
+  return (
+    <div className={`rounded-2xl border overflow-hidden mb-3 transition-all duration-200 ${
+      isStub
+        ? 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40'
+        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+    }`}>
+      {/* colour bar representing portfolio health */}
+      <div className={`h-1 w-full ${isStub ? 'bg-slate-300 dark:bg-slate-600' : hc.bar}`} />
+
+      <div className="px-4 pt-3 pb-3">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-2 mb-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="shrink-0 text-sm">🤖</span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                  AI Guidance Brief
+                </span>
+                {!isStub && (
+                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${hc.badge} ${hc.badgeText}`}>
+                    {hc.icon} {hc.label}
+                  </span>
+                )}
+                {isLoading && (
+                  <span className="text-[9px] font-medium px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-300 animate-pulse">
+                    Refreshing…
+                  </span>
+                )}
+              </div>
+              <p className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 leading-snug mt-0.5 line-clamp-2">
+                {brief.headline}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onRefresh}
+            disabled={isLoading}
+            title="Regenerate brief"
+            className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-40"
+          >
+            <svg className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5}
+                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Summary */}
+        {!isStub && (
+          <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed mb-3">
+            {brief.summary}
+          </p>
+        )}
+
+        {/* Quick alert pills */}
+        {!isStub && (brief.collectionAlert || brief.bonusOpportunity) && (
+          <div className="flex flex-col gap-1.5 mb-3">
+            {brief.collectionAlert && (
+              <div className="flex items-start gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
+                <span className="text-xs shrink-0 mt-0.5">⚠️</span>
+                <p className="text-[11px] text-red-700 dark:text-red-300 leading-snug">{brief.collectionAlert}</p>
+              </div>
+            )}
+            {brief.bonusOpportunity && (
+              <div className="flex items-start gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800">
+                <span className="text-xs shrink-0 mt-0.5">🎯</span>
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-300 leading-snug">{brief.bonusOpportunity}</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Stub CTA */}
+        {isStub && (
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug mb-3">
+            {brief.summary}
+          </p>
+        )}
+
+        {/* Expand toggle */}
+        {!isStub && (brief.keyRisks.length > 0 || brief.topActions.length > 0) && (
+          <>
+            <button
+              onClick={() => setExpanded(!expanded)}
+              className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors py-1"
+            >
+              <span>{expanded ? 'Hide details' : 'Key risks & actions'}</span>
+              <svg className={`w-3.5 h-3.5 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+                fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+
+            {expanded && (
+              <div className="mt-2 space-y-3 animate-fade-in">
+                {brief.keyRisks.length > 0 && (
+                  <div>
+                    <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Key Risks</p>
+                    <ul className="space-y-1">
+                      {brief.keyRisks.map((risk, i) => (
+                        <li key={i} className="flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
+                          <span className="shrink-0 mt-0.5 text-red-400">•</span>
+                          {risk}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {brief.topActions.length > 0 && (
+                  <div>
+                    <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Top Actions</p>
+                    <ul className="space-y-1">
+                      {brief.topActions.map((action, i) => (
+                        <li key={i} className="flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
+                          <span className="shrink-0 font-bold text-blue-400 mt-0.5">{i + 1}.</span>
+                          {action}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Footer */}
+        {!isStub && (
+          <p className="text-[9px] text-slate-300 dark:text-slate-600 mt-2 text-right">
+            {brief.model} · {new Date(brief.generatedAt).toLocaleTimeString()}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -407,6 +706,9 @@ export default function ManagerGuidanceSheet({ input }: { input?: any }) {
   const effectiveInput = input ?? autoInput;
   const { recommendations, isLoading, error, hasCritical, activeCount, criticalCount } = useManagerGuidance(effectiveInput ?? undefined);
   const dateRangeLabel = formatDateRange(effectiveInput?.dateRange?.startDate, effectiveInput?.dateRange?.endDate);
+
+  // ── AI guidance brief ──
+  const { brief: guidanceBrief, isLoading: isBriefLoading, error: briefError, refresh: refreshBrief } = useGuidanceBrief(effectiveInput);
 
   // ── offices list — source of truth for scope filtering ──
   const { offices } = useOffice();
@@ -620,6 +922,14 @@ export default function ManagerGuidanceSheet({ input }: { input?: any }) {
     return (
       <div className="space-y-1">
         <StatsBar criticalCount={criticalCount} activeCount={activeCount} />
+
+        {/* ── AI Guidance Brief ─────────────────────────────────────────── */}
+        <GuidanceBrief
+          brief={guidanceBrief}
+          isLoading={isBriefLoading}
+          error={briefError}
+          onRefresh={refreshBrief}
+        />
 
         {/* ─────────────────────────────────────────────────────────────────
             INSTITUTION tier: province → district → office → consultants
