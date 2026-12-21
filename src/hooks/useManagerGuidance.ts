@@ -93,7 +93,6 @@ export function useManagerGuidance(input?: GuidanceEngineInput): UseManagerGuida
   }, [input]);
 
   useEffect(() => {
-    if (isPositionLoading) return;
     if (!input) return;
 
     const stored = loadStoredState();
@@ -104,7 +103,7 @@ export function useManagerGuidance(input?: GuidanceEngineInput): UseManagerGuida
     }, 300);
 
     return () => clearTimeout(timeout);
-  }, [isPositionLoading, compute, input]);
+  }, [compute, input]);
 
   useEffect(() => {
     if (!initializedRef.current || recommendations.length === 0) return;
@@ -173,7 +172,7 @@ export function useManagerGuidance(input?: GuidanceEngineInput): UseManagerGuida
 
   return {
     recommendations: activeRecommendations,
-    isLoading: isLoading || isPositionLoading,
+    isLoading,
     error,
     refresh,
     updateStatus,

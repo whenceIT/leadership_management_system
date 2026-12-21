@@ -898,8 +898,6 @@ export default function ManagerGuidanceSheet({ input }: { input?: any }) {
   // ── sheet content ─────────────────────────────────────────────────────────
 
   const renderContent = () => {
-    if (isLoading || !effectiveInput) return <Skeleton />;
-
     if (error) return (
       <div className="flex flex-col items-center justify-center py-16 text-center">
         <div className="w-12 h-12 rounded-2xl bg-red-50 dark:bg-red-900/20 flex items-center justify-center mb-4 text-2xl">⚠️</div>
@@ -908,7 +906,13 @@ export default function ManagerGuidanceSheet({ input }: { input?: any }) {
       </div>
     );
 
-    if (recommendations.length === 0) return <Skeleton />;
+    // if (recommendations.length === 0) return (
+    //   <div className="flex flex-col items-center justify-center py-12 text-center">
+    //     <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center mb-3 text-2xl">✅</div>
+    //     <p className="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">All consultants on track</p>
+    //     <p className="text-xs text-slate-400 max-w-xs">No performance issues found for this cycle.</p>
+    //   </div>
+    // );
 
     const filtered = tab === 'all' ? recommendations
       : recommendations.filter((r) => r.severity === tab);
