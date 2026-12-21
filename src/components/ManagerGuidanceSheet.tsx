@@ -919,7 +919,7 @@ export default function ManagerGuidanceSheet({ input }: { input?: any }) {
 
     if (filtered.length === 0) return (
       <div className="flex flex-col items-center justify-center py-10 text-center">
-        <p className="text-sm text-slate-400">No {tab} priority issues.</p>
+        <p className="text-sm text-slate-400">Checking for {tab} priority issues...</p>
       </div>
     );
 
