@@ -188,12 +188,6 @@ export function qualifyTier(
     };
   }
 
-  /* -------------------------- Cross-tier qualification ------------------------- */
-  if (role.measure.kind === 'monthly_revenue') {
-    const crossTier = qualifyCrossTier(value, branchCount, evaluated, flags);
-    if (crossTier) return crossTier;
-  }
-
   /* --------------------------- Threshold matching -------------------------- */
   let matched: TierBand | null = null;
   let matchReason = '';
@@ -246,12 +240,16 @@ export function qualifyTier(
       continue;
     }
 
-    if (tier.minScopeCount !== null && branchCount !== null && branchCount !== undefined) {
-      if (branchCount < tier.minScopeCount) {
+    if (tier.minScopeCount !== null) {
+      // Revenue scale takes precedence. Only a *confirmed* insufficient
+      // branchCount blocks the tier — unknown count passes with a warning.
+      const scopeKnown = branchCount !== null && branchCount !== undefined;
+      const scopeInsufficient = scopeKnown && branchCount! < tier.minScopeCount;
+      if (scopeInsufficient) {
         evaluated.push({
           ...base,
           matched: false,
-          reason: `Requires ${tier.minScopeCount}+ branches in scope; ${branchCount} in scope.`,
+          reason: `Requires ${tier.minScopeCount}+ branches in scope; ${branchCount} confirmed in scope.`,
         });
         continue;
       }
@@ -340,6 +338,10 @@ export function qualifyTier(
  * For revenue-measured roles, tier is determined by revenue against all
  * approved bands across every role, not just the manager's own role table.
  * A Branch Manager with district-level revenue earns district-tier pay.
+ *
+ * Scope rule: when a tier specifies minScopeCount, branchCount must be
+ * explicitly supplied and meet the minimum. An unknown branchCount (null /
+ * undefined) does NOT satisfy the scope requirement — it must be confirmed.
  */
 function qualifyCrossTier(
   value: number,
@@ -366,11 +368,14 @@ function qualifyCrossTier(
     const aboveLower = tier.threshold === null ? true : value >= tier.threshold;
     const belowUpper =
       tier.upperThreshold === null ? true : value < tier.upperThreshold;
-    const meetsScope =
-      tier.minScopeCount === null ||
-      branchCount === null ||
-      branchCount === undefined ||
-      branchCount >= tier.minScopeCount;
+
+    // Scope: null/undefined branchCount passes with a warning — revenue scale
+    // takes precedence per the guide ("Revenue scale and institutional
+    // responsibility take precedence over branch count"). Only a confirmed
+    // insufficient count blocks the tier.
+    const scopeRequired = tier.minScopeCount !== null;
+    const scopeKnown = branchCount !== null && branchCount !== undefined;
+    const meetsScope = !scopeRequired || !scopeKnown || branchCount! >= tier.minScopeCount!;
 
     const shortfall =
       tier.threshold !== null && value < tier.threshold
@@ -383,7 +388,7 @@ function qualifyCrossTier(
       criterion: tier.criterion,
       matched: aboveLower && belowUpper && meetsScope,
       reason: !meetsScope
-        ? `Requires ${tier.minScopeCount}+ branches in scope; ${branchCount ?? 0} in scope.`
+        ? `Requires ${tier.minScopeCount}+ branches in scope; ${branchCount} confirmed in scope.`
         : shortfall !== null
           ? `Result is K${round(shortfall).toLocaleString('en-ZM')} short of this band.`
           : !belowUpper

@@ -31,6 +31,46 @@ function worstSeverity(...severities: GuidanceSeverity[]): GuidanceSeverity {
   return worst;
 }
 
+/**
+ * Derive severity that is proportional to the consultant's own portfolio size.
+ *
+ * still_uncollected as a % of total_uncollected:
+ *   ≥ 60%  → critical
+ *   ≥ 35%  → high
+ *   ≥ 15%  → medium
+ *   >  0%  → low
+ *
+ * given_out as a % of K40,000 target:
+ *   0%          → critical  (nothing disbursed)
+ *   < 40%       → high
+ *   < 70%       → medium
+ *   < 100%      → low
+ *
+ * This prevents a large-portfolio LC from appearing "worse" than a small one
+ * purely because their absolute figures are bigger.
+ */
+function portfolioRelativeSeverity(c: ConsultantPerformance): GuidanceSeverity {
+  const severities: GuidanceSeverity[] = [];
+
+  // Collection ratio
+  if (c.total_uncollected > 0) {
+    const collectionRatio = c.still_uncollected / c.total_uncollected;
+    if (collectionRatio >= 0.6)       severities.push('critical');
+    else if (collectionRatio >= 0.35) severities.push('high');
+    else if (collectionRatio >= 0.15) severities.push('medium');
+    else if (collectionRatio > 0)     severities.push('low');
+  }
+
+  // Disbursement ratio vs K40,000 target
+  const disbRatio = c.given_out / GUIDANCE_THRESHOLDS.BAND_GIVEN_OUT;
+  if (disbRatio === 0)        severities.push('critical');
+  else if (disbRatio < 0.4)   severities.push('high');
+  else if (disbRatio < 0.7)   severities.push('medium');
+  else if (disbRatio < 1.0)   severities.push('low');
+
+  return severities.length > 0 ? worstSeverity(...severities) : 'low';
+}
+
 export class ManagerGuidanceService {
   private static instance: ManagerGuidanceService;
   private constructor() {}
