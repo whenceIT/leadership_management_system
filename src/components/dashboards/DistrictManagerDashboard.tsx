@@ -737,6 +737,7 @@ export default function DistrictManagerDashboard({ position = 'District Manager'
       <InstitutionalHealthSummary
         userLevel="district"
         userLevelLabel="District View"
+        userDistrictId={resolvedDistrictId}
         parameters={summaryData.parameters}
         keyMetrics={summaryData.keyMetrics}
         recentActivities={summaryData.recentActivities}

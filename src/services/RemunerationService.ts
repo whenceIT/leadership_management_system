@@ -9,6 +9,7 @@ import type {
   StatutoryRules,
   StatementStatus,
 } from '@/lib/remuneration/types';
+import { getUserId } from '@/utils/userContext';
 
 export interface ServiceTier {
   id: number;
@@ -275,7 +276,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok || payload?.success === false) {
     throw new Error(payload?.message ?? `Request failed (${response.status})`);
   }
-  return payload.data as T;
+  /* External backends return the object directly (no `{ success, data }`
+   * envelope), while internal `/api/remuneration/*` routes wrap it in
+   * `data`. Accept either so a missing `data` still yields the real body. */
+  return (payload.data ?? payload) as T;
 }
 
 /* ------------------------------- Structure -------------------------------- */
@@ -421,6 +425,10 @@ export function fetchPerformanceCriteria(
   query.set('job_position', params.job_position);
   if (params.office_id) query.set('office_id', params.office_id);
   if (params.user_id) query.set('user_id', params.user_id);
+  else {
+    const userId = getUserId();
+    if (userId) query.set('user_id', String(userId));
+  }
   if (params.start_date) query.set('start_date', params.start_date);
   if (params.end_date) query.set('end_date', params.end_date);
   return request<PerformanceCriteriaResponse>(
@@ -473,6 +481,19 @@ export function fetchStatements(params?: {
   return request<StatementsResponse>(`/api/remuneration/statements${suffix}`);
 }
 
+export function fetchStatementsFromBackend(params?: {
+  period?: string;
+  status?: string;
+}): Promise<StatementsResponse> {
+  const query = new URLSearchParams();
+  if (params?.period) query.set('period', params.period);
+  if (params?.status) query.set('status', params.status);
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return request<StatementsResponse>(
+    `https://smartbackend.whencefinancesystem.com/api/remuneration/statements${suffix}`
+  );
+}
+
 export function saveStatement(payload: {
   managerId: string;
   period: string;
@@ -486,6 +507,33 @@ export function saveStatement(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export function submitStatementToBackend(payload: {
+  id?: string;
+  managerId: string;
+  first_name?: string;
+  last_name?: string;
+  period: string;
+  measuredRevenue?: number | null;
+  tier?: number | null;
+  grossPay?: number;
+  netCashPay?: number;
+  totalCompanyCost?: number;
+  judgement?: string;
+  performance?: Partial<PerformancePayload>;
+  previousTier?: number | null;
+  statutory?: Partial<StatutoryRules>;
+  status?: StatementStatus;
+  createdBy?: string;
+}): Promise<RemunerationStatement> {
+  return request<RemunerationStatement>(
+    'https://smartbackend.whencefinancesystem.com/api/remuneration/statements',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
 }
 
 export function updateStatementStatus(

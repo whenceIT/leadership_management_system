@@ -561,6 +561,7 @@ interface InstitutionalHealthSummaryProps {
   userLevel: 'institution' | 'province' | 'district' | 'branch' | 'consultant';
   userLevelLabel: string;
   userProvinceId?: number; // For provincial managers - their assigned province
+  userDistrictId?: number; // For district managers - their assigned district
   parameters: ParameterSummary[];
   keyMetrics?: KeyMetric[];
   recentActivities?: RecentActivity[];
@@ -1444,6 +1445,7 @@ export function InstitutionalHealthSummary({
   userLevel,
   userLevelLabel,
   userProvinceId,
+  userDistrictId,
   parameters,
   keyMetrics,
   recentActivities = [],
@@ -1811,12 +1813,24 @@ const handleSaveCheckpoint = async () => {
                 } else {
                   setSelectedKPI(kpiName);
                   setDrillDownKPI(kpiName);
-                  if (userLevel === 'institution') setDrillLevel('province');
-                  else if (userLevel === 'province') setDrillLevel('district');
-                  else if (userLevel === 'district') setDrillLevel('branch');
-                  else if (userLevel === 'branch') setDrillLevel('branch');
-                  setSelectedProvince(null);
-                  setSelectedDistrict(null);
+                  if (userLevel === 'institution') {
+                    setDrillLevel('province');
+                    setSelectedProvince(null);
+                    setSelectedDistrict(null);
+                  } else if (userLevel === 'province') {
+                    setDrillLevel('district');
+                    setSelectedProvince(userProvinceId ?? null);
+                    setSelectedDistrict(null);
+                  } else if (userLevel === 'district') {
+                    // Go straight to office (branch) level scoped to this manager's district
+                    setDrillLevel('branch');
+                    setSelectedProvince(null);
+                    setSelectedDistrict(userDistrictId ?? null);
+                  } else if (userLevel === 'branch') {
+                    setDrillLevel('branch');
+                    setSelectedProvince(null);
+                    setSelectedDistrict(null);
+                  }
                   setSelectedBranch(null);
                 }
               }}

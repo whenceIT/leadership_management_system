@@ -21,7 +21,7 @@ import {
   fetchManagers,
   fetchPerformanceCriteria,
   loadStatutoryOverrides,
-  saveStatement,
+  submitStatementToBackend,
   type PerformanceCriteriaParams,
   type PerformancePayload,
 } from '@/services/RemunerationService';
@@ -283,12 +283,22 @@ export default function RemunerationCalculatorPage() {
     for (const row of unsaved) {
       if (!row.computation) continue;
       try {
-        await saveStatement({
+        await submitStatementToBackend({
           managerId: row.manager.id,
+          id: row.manager.id,
+          first_name: row.manager.fullName.split(' ')[0] ?? '',
+          last_name: row.manager.fullName.split(' ').slice(1).join(' ') ?? '',
           period,
-          performance: row.computation.qualification
-            ? {
-                value: row.computation.qualification.achievementPct ?? null,
+          measuredRevenue: row.measuredRevenue,
+          tier: row.computation.qualification.tier,
+          grossPay: row.computation.grossPay,
+          netCashPay: row.computation.netCashPay,
+          totalCompanyCost: row.computation.totalCompanyCost,
+          judgement: getJudgement(row.manager, !!row.computation.qualification.tier),
+          performance: row.measuredRevenue === null
+            ? undefined
+            : {
+                value: row.measuredRevenue,
                 source: 'revenue_achievement',
                 measures: [],
                 manualTier: null,
@@ -296,8 +306,7 @@ export default function RemunerationCalculatorPage() {
                 efficiencyScore: null,
                 pduaScore: null,
                 branchCount: row.manager.scope.branchCount ?? null,
-              }
-            : undefined,
+              },
           previousTier: row.manager.previousTier,
           statutory: loadStatutoryOverrides() ?? undefined,
           status: 'pending_approval',

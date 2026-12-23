@@ -20,7 +20,7 @@ import { currentPeriod, formatMonth, formatZMW, initialsOf, periodList } from '@
 import type { AuditEntry, RemunerationStatement, StatementStatus } from '@/lib/remuneration/types';
 import {
   fetchStatementDetail,
-  fetchStatements,
+  fetchStatementsFromBackend,
   updateStatementStatus,
   type ServiceAssessment,
 } from '@/services/RemunerationService';
@@ -124,7 +124,7 @@ export default function RemunerationApprovalsPage() {
       setLoading(true);
       setError(null);
       try {
-        const response = await fetchStatements({
+        const response = await fetchStatementsFromBackend({
           period: activePeriod || undefined,
           status: activeFilter === 'all' ? undefined : activeFilter,
         });
@@ -152,8 +152,8 @@ export default function RemunerationApprovalsPage() {
     setHistoryError(null);
     try {
       const [approved, finalised] = await Promise.all([
-        fetchStatements({ period: activePeriod || undefined, status: 'approved' }),
-        fetchStatements({ period: activePeriod || undefined, status: 'finalised' }),
+        fetchStatementsFromBackend({ period: activePeriod || undefined, status: 'approved' }),
+        fetchStatementsFromBackend({ period: activePeriod || undefined, status: 'finalised' }),
       ]);
       const combined = [...approved.statements, ...finalised.statements].sort((a, b) =>
         (b.approvedAt ?? b.updatedAt).localeCompare(a.approvedAt ?? a.updatedAt)
