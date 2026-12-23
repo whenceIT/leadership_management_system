@@ -7,7 +7,7 @@ import type { RemunerationComputation } from '@/lib/remuneration/types';
 import { FlagList, MoneyRow, SectionCard, TierBadge } from './ui';
 
 function AllowanceMemo({ computation }: { computation: RemunerationComputation }) {
-  const { travel, fuel, includedInGross } = computation.benefits;
+  const { travel = 0, fuel = 0, includedInGross = 0 } = computation.benefits ?? {};
   if (!includedInGross) return null;
   return (
     <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
@@ -131,8 +131,15 @@ export function StatementPanel({
 }) {
   const { deductions, benefits, employerCosts, housing, bonus, qualification, reference } =
     computation;
+  const safeHousing = housing ?? { continuityApplied: false, continuityAdjustment: 0, note: '', band: '', bandLabel: '', tierHousing: 0, paidHousing: 0 };
+  const safeDeductions = deductions ?? { napsa: 0, nhima: 0, paye: 0, pension: 0, total: 0 };
+  const safeBenefits = benefits ?? { housing: 0, travel: 0, fuel: 0, lifeInsurance: 0, medical: 0, total: 0, includedInGross: 0 };
+  const safeEmployerCosts = employerCosts ?? { napsa: 0, nhima: 0, paye: 0, pension: 0, total: 0 };
+  const safeBonus = bonus ?? { ruleCode: null, label: null, amount: 0, eligible: false, reason: '', conditions: [], payableOn: null };
+  const safeQualification = qualification ?? { tier: null, label: '', seniority: '', criterion: '', basis: 'unqualified', reason: '', achievementPct: null, status: 'approved', nextTier: null, evaluatedTiers: [] };
+  const safeReference = reference ?? { netPay: null, totalCompanyCost: null, netVariance: null, netVariancePct: null, costVariance: null, costVariancePct: null };
 
-  const errors = computation.flags.filter((flag) => flag.severity === 'error').length;
+  const errors = (computation.flags ?? []).filter((flag) => flag.severity === 'error').length;
 
   return (
     <div className="space-y-6">
@@ -142,9 +149,9 @@ export function StatementPanel({
         actions={
           <div className="flex items-center gap-2">
             <TierBadge
-              tier={qualification.tier}
-              label={qualification.label}
-              proposed={qualification.status === 'proposed'}
+              tier={safeQualification.tier}
+              label={safeQualification.label}
+              proposed={safeQualification.status === 'proposed'}
             />
           </div>
         }
@@ -160,12 +167,12 @@ export function StatementPanel({
               amount={formatZMW(computation.approvedGrossPay ?? computation.grossPay)}
               hint="The gross pay attached to the qualifying tier in the approved structure."
             />
-            {housing.continuityApplied ? (
+            {safeHousing.continuityApplied ? (
               <MoneyRow
                 label="Less housing continuity"
-                amount={`− ${formatZMW(housing.continuityAdjustment)}`}
+                amount={`− ${formatZMW(safeHousing.continuityAdjustment)}`}
                 tone="deduction"
-                hint={housing.note}
+                hint={safeHousing.note}
               />
             ) : null}
             <MoneyRow label="Gross pay" amount={formatZMW(computation.grossPay)} strong />
@@ -174,13 +181,13 @@ export function StatementPanel({
               <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                 Less employee deductions
               </p>
-              <MoneyRow label="PAYE" amount={`− ${formatZMW(deductions.paye)}`} tone="deduction" />
-              <MoneyRow label="NAPSA" amount={`− ${formatZMW(deductions.napsa)}`} tone="deduction" />
-              <MoneyRow label="NHIMA" amount={`− ${formatZMW(deductions.nhima)}`} tone="deduction" />
-              <MoneyRow label="Pension contribution" amount={`− ${formatZMW(deductions.pension)}`} tone="deduction" />
+              <MoneyRow label="PAYE" amount={`− ${formatZMW(safeDeductions.paye)}`} tone="deduction" />
+              <MoneyRow label="NAPSA" amount={`− ${formatZMW(safeDeductions.napsa)}`} tone="deduction" />
+              <MoneyRow label="NHIMA" amount={`− ${formatZMW(safeDeductions.nhima)}`} tone="deduction" />
+              <MoneyRow label="Pension contribution" amount={`− ${formatZMW(safeDeductions.pension)}`} tone="deduction" />
               <MoneyRow
                 label="Total employee deductions"
-                amount={`− ${formatZMW(deductions.total)}`}
+                amount={`− ${formatZMW(safeDeductions.total)}`}
                 tone="deduction"
                 strong
               />
@@ -194,8 +201,8 @@ export function StatementPanel({
             />
             <MoneyRow
               label="Housing paid to landlord"
-              amount={formatZMW(benefits.housing)}
-              hint={housing.note}
+              amount={formatZMW(safeBenefits.housing)}
+              hint={safeHousing.note}
             />
             <MoneyRow
               label="Total direct value"
@@ -214,31 +221,31 @@ export function StatementPanel({
             <div className="mt-2 rounded-xl bg-gray-50 px-4 py-3 dark:bg-gray-900/60">
               <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                 Employer contributions
-              </p>              <MoneyRow label="NAPSA (employer)" amount={formatZMW(employerCosts.napsa)} />
-              <MoneyRow label="NHIMA (employer)" amount={formatZMW(employerCosts.nhima)} />
-              <MoneyRow label="Pension (employer)" amount={formatZMW(employerCosts.pension)} />
+              </p>              <MoneyRow label="NAPSA (employer)" amount={formatZMW(safeEmployerCosts.napsa)} />
+              <MoneyRow label="NHIMA (employer)" amount={formatZMW(safeEmployerCosts.nhima)} />
+              <MoneyRow label="Pension (employer)" amount={formatZMW(safeEmployerCosts.pension)} />
               <MoneyRow
                 label="Total employer contributions"
-                amount={formatZMW(employerCosts.total)}
+                amount={formatZMW(safeEmployerCosts.total)}
                 strong
               />
             </div>
             <MoneyRow
               label="Housing paid to landlord"
-              amount={formatZMW(benefits.housing)}
+              amount={formatZMW(safeBenefits.housing)}
               hint="Non-taxable benefit in kind, paid directly to the landlord."
             />
-            {benefits.lifeInsurance ? (
+            {safeBenefits.lifeInsurance ? (
               <MoneyRow
                 label="Life insurance"
-                amount={formatZMW(benefits.lifeInsurance)}
+                amount={formatZMW(safeBenefits.lifeInsurance)}
                 hint="Employer paid benefit, outside gross pay."
               />
             ) : null}
-            {benefits.medical ? (
+            {safeBenefits.medical ? (
               <MoneyRow
                 label="Medical scheme"
-                amount={formatZMW(benefits.medical)}
+                amount={formatZMW(safeBenefits.medical)}
                 hint="Employer paid benefit, outside gross pay."
               />
             ) : null}
@@ -248,14 +255,14 @@ export function StatementPanel({
               strong
             />
 
-            {bonus.ruleCode ? (
+            {safeBonus.ruleCode ? (
               <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-500/30 dark:bg-amber-500/10">
                 <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">
-                  {bonus.label}
+                  {safeBonus.label}
                 </p>
-                <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">{bonus.reason}</p>
+                <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">{safeBonus.reason}</p>
                 <ul className="mt-3 space-y-1">
-                  {bonus.conditions.map((condition) => (
+                  {(safeBonus.conditions ?? []).map((condition) => (
                     <li
                       key={condition.code}
                       className="flex items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-100"
@@ -269,10 +276,10 @@ export function StatementPanel({
                     </li>
                   ))}
                 </ul>
-                {bonus.eligible ? (
+                {safeBonus.eligible ? (
                   <p className="mt-3 text-sm font-bold text-amber-900 dark:text-amber-100">
-                    Accrued bonus {formatZMW(bonus.amount)}
-                    {bonus.payableOn ? ` · ${bonus.payableOn}` : ''}
+                    Accrued bonus {formatZMW(safeBonus.amount)}
+                    {safeBonus.payableOn ? ` · ${safeBonus.payableOn}` : ''}
                   </p>
                 ) : null}
               </div>
@@ -291,7 +298,7 @@ export function StatementPanel({
             : 'Clearance status for this statement.'
         }
       >
-        <FlagList flags={computation.flags} />
+        <FlagList flags={computation.flags ?? []} />
       </SectionCard>
 
       {showReference ? (
@@ -307,12 +314,12 @@ export function StatementPanel({
               <p className="mt-2 text-lg font-bold text-gray-900 dark:text-white">
                 {formatZMW(computation.netCashPay)}
               </p>
-              {reference.netPay !== null ? (
+              {safeReference.netPay !== null ? (
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  Guide reference {formatZMW(reference.netPay)} · variance{' '}
-                  {reference.netVariance !== null ? formatZMW(reference.netVariance) : '—'}
-                  {reference.netVariancePct !== null
-                    ? ` (${reference.netVariancePct > 0 ? '+' : ''}${formatPercent(reference.netVariancePct)})`
+                  Guide reference {formatZMW(safeReference.netPay)} · variance{' '}
+                  {safeReference.netVariance !== null ? formatZMW(safeReference.netVariance) : '—'}
+                  {safeReference.netVariancePct !== null
+                    ? ` (${safeReference.netVariancePct > 0 ? '+' : ''}${formatPercent(safeReference.netVariancePct)})`
                     : ''}
                 </p>
               ) : null}
@@ -324,12 +331,12 @@ export function StatementPanel({
               <p className="mt-2 text-lg font-bold text-gray-900 dark:text-white">
                 {formatZMW(computation.totalCompanyCost)}
               </p>
-              {reference.totalCompanyCost !== null ? (
+              {safeReference.totalCompanyCost !== null ? (
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  Guide reference {formatZMW(reference.totalCompanyCost)} · variance{' '}
-                  {reference.costVariance !== null ? formatZMW(reference.costVariance) : '—'}
-                  {reference.costVariancePct !== null
-                    ? ` (${reference.costVariancePct > 0 ? '+' : ''}${formatPercent(reference.costVariancePct)})`
+                  Guide reference {formatZMW(safeReference.totalCompanyCost)} · variance{' '}
+                  {safeReference.costVariance !== null ? formatZMW(safeReference.costVariance) : '—'}
+                  {safeReference.costVariancePct !== null
+                    ? ` (${safeReference.costVariancePct > 0 ? '+' : ''}${formatPercent(safeReference.costVariancePct)})`
                     : ''}
                 </p>
               ) : null}

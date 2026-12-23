@@ -9,7 +9,6 @@ import type {
   StatutoryRules,
   StatementStatus,
 } from '@/lib/remuneration/types';
-import { getUserId } from '@/utils/userContext';
 
 export interface ServiceTier {
   id: number;
@@ -425,10 +424,6 @@ export function fetchPerformanceCriteria(
   query.set('job_position', params.job_position);
   if (params.office_id) query.set('office_id', params.office_id);
   if (params.user_id) query.set('user_id', params.user_id);
-  else {
-    const userId = getUserId();
-    if (userId) query.set('user_id', String(userId));
-  }
   if (params.start_date) query.set('start_date', params.start_date);
   if (params.end_date) query.set('end_date', params.end_date);
   return request<PerformanceCriteriaResponse>(
@@ -540,10 +535,13 @@ export function updateStatementStatus(
   id: string,
   payload: { status: StatementStatus; reason?: string; actor?: string }
 ): Promise<RemunerationStatement> {
-  return request<RemunerationStatement>(`/api/remuneration/statements/${id}`, {
-    method: 'PATCH',
-    body: JSON.stringify(payload),
-  });
+  return request<RemunerationStatement>(
+    `https://smartbackend.whencefinancesystem.com/api/remuneration/statements/${id}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }
+  );
 }
 
 export function fetchStatementDetail(

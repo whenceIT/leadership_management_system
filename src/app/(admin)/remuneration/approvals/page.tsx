@@ -18,6 +18,7 @@ import {
 } from '@/components/remuneration/ui';
 import { currentPeriod, formatMonth, formatZMW, initialsOf, periodList } from '@/lib/remuneration/format';
 import type { AuditEntry, RemunerationStatement, StatementStatus } from '@/lib/remuneration/types';
+import { getUserId } from '@/utils/userContext';
 import {
   fetchStatementDetail,
   fetchStatementsFromBackend,
@@ -34,14 +35,12 @@ const FILTERS: { key: StatementStatus | 'all'; label: string }[] = [
   { key: 'draft', label: 'Drafts' },
 ];
 
-/* A manager has qualified when the engine assigned them a tier. Statements
- * with no tier did not qualify a tier and are exported separately. */
 function isQualified(statement: RemunerationStatement): boolean {
-  return statement.qualification.tier !== null;
+  return statement.qualification?.tier !== null && statement.qualification?.tier !== undefined;
 }
 
 function hasBlockingError(statement: RemunerationStatement): boolean {
-  return statement.flags.some((flag) => flag.severity === 'error');
+  return statement.flags?.some((flag) => flag.severity === 'error') ?? false;
 }
 
 const headerOutlineButtonClass =
@@ -72,6 +71,8 @@ export default function RemunerationApprovalsPage() {
   const [approvedHistory, setApprovedHistory] = useState<RemunerationStatement[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const canFinalise = getUserId() === 2708;
+  const [expandedPeriods, setExpandedPeriods] = useState<Set<string>>(new Set());
 
   const downloadStatementsCsv = (
     rows: RemunerationStatement[],
@@ -98,13 +99,13 @@ export default function RemunerationApprovalsPage() {
       s.roleName,
       s.scopeLabel,
       s.period,
-      s.qualification.tier ?? '',
-      s.qualification.label,
+      s.qualification?.tier ?? '',
+      s.qualification?.label ?? "",
       s.status,
       s.netCashPay,
       s.grossPay,
       s.totalCompanyCost,
-      s.qualification.reason,
+      s.qualification?.reason ?? "",
       ...(includeApproval ? [s.approvedBy ?? '', s.approvedAt ?? ''] : []),
     ]);
     const csv = [headers, ...csvRows]
@@ -120,14 +121,11 @@ export default function RemunerationApprovalsPage() {
   };
 
   const load = useCallback(
-    async (activePeriod: string, activeFilter: StatementStatus | 'all') => {
+    async () => {
       setLoading(true);
       setError(null);
       try {
-        const response = await fetchStatementsFromBackend({
-          period: activePeriod || undefined,
-          status: activeFilter === 'all' ? undefined : activeFilter,
-        });
+        const response = await fetchStatementsFromBackend();
         setStatements(response.statements);
         setCounts(response.counts);
       } catch (err) {
@@ -140,24 +138,22 @@ export default function RemunerationApprovalsPage() {
   );
 
   useEffect(() => {
-    load(period, filter);
-  }, [load, period, filter]);
+    load();
+  }, [load]);
 
   /* The saved approval history is loaded independently of the queue's
    * status filter: approvals are persisted to the database by
    * PATCH /api/remuneration/statements/[id], so this section still lists
    * (and can export) every approved/finalised statement after a reload. */
-  const loadApprovedHistory = useCallback(async (activePeriod: string) => {
+  const loadApprovedHistory = useCallback(async () => {
     setHistoryLoading(true);
     setHistoryError(null);
     try {
-      const [approved, finalised] = await Promise.all([
-        fetchStatementsFromBackend({ period: activePeriod || undefined, status: 'approved' }),
-        fetchStatementsFromBackend({ period: activePeriod || undefined, status: 'finalised' }),
-      ]);
-      const combined = [...approved.statements, ...finalised.statements].sort((a, b) =>
-        (b.approvedAt ?? b.updatedAt).localeCompare(a.approvedAt ?? a.updatedAt)
-      );
+      const response = await fetchStatementsFromBackend();
+      const all = response.statements;
+      const combined = [...all]
+        .filter((s) => s.status === 'approved' || s.status === 'finalised')
+        .sort((a, b) => (b.approvedAt ?? b.updatedAt).localeCompare(a.approvedAt ?? a.updatedAt));
       setApprovedHistory(combined);
     } catch (err) {
       setHistoryError(
@@ -169,8 +165,8 @@ export default function RemunerationApprovalsPage() {
   }, []);
 
   useEffect(() => {
-    loadApprovedHistory(period);
-  }, [loadApprovedHistory, period]);
+    loadApprovedHistory();
+  }, [loadApprovedHistory]);
 
   const selected = useMemo(
     () => statements.find((statement) => statement.id === selectedId) ?? null,
@@ -193,6 +189,16 @@ export default function RemunerationApprovalsPage() {
   const notQualifiedPendingCount = statements.filter(
     (statement) => statement.status === 'pending_approval' && !isQualified(statement)
   ).length;
+
+  const statementsByPeriod = useMemo(() => {
+    const groups = new Map<string, RemunerationStatement[]>();
+    statements.forEach((s) => {
+      const key = s.period;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(s);
+    });
+    return Array.from(groups.entries()).sort(([a], [b]) => b.localeCompare(a));
+  }, [statements]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -241,8 +247,8 @@ export default function RemunerationApprovalsPage() {
           : 'Statement finalised for payroll and saved to the database.'
       );
       setRejectReason('');
-      await load(period, filter);
-      await loadApprovedHistory(period);
+      await load();
+      await loadApprovedHistory();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update the statement.');
     } finally {
@@ -297,8 +303,8 @@ export default function RemunerationApprovalsPage() {
 
     setBulkApproving(false);
     setBulkProgress(null);
-    await load(period, filter);
-    await loadApprovedHistory(period);
+    await load();
+    await loadApprovedHistory();
 
     if (failures.length > 0) {
       setError(
@@ -409,7 +415,7 @@ export default function RemunerationApprovalsPage() {
         </div>
       ) : null}
 
-      {error ? <ErrorState message={error} onRetry={() => load(period, filter)} /> : null}
+      {error ? <ErrorState message={error} onRetry={() => load()} /> : null}
 
       <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
         <aside>
@@ -425,49 +431,79 @@ export default function RemunerationApprovalsPage() {
                 description="Statements submitted from the calculator appear here for approval."
               />
             ) : (
-              <ul className="max-h-[600px] space-y-2 overflow-y-auto pr-1">
-                {statements.map((statement) => (
-                  <li key={statement.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedId(statement.id);
-                        setNotice(null);
-                      }}
-                      className={`flex w-full items-start gap-3 rounded-xl border px-4 py-3 text-left transition ${
-                        selectedId === statement.id
-                          ? 'border-brand-300 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10'
-                          : 'border-gray-200 hover:border-brand-200 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700/40'
-                      }`}
-                    >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-[11px] font-bold text-gray-600 dark:bg-gray-700 dark:text-gray-200">
-                        {initialsOf(statement.managerName)}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="truncate text-sm font-semibold text-gray-900 dark:text-white">
-                            {statement.managerName}
-                          </span>
-                          <StatusBadge status={statement.status} />
+              <div className="max-h-[600px] space-y-2 overflow-y-auto pr-1">
+                {statementsByPeriod.map(([periodKey, periodStatements]) => {
+                  const expanded = expandedPeriods.has(periodKey);
+                  return (
+                    <div key={periodKey} className="rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpandedPeriods((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(periodKey)) next.delete(periodKey);
+                            else next.add(periodKey);
+                            return next;
+                          });
+                        }}
+                        className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left bg-gray-50 dark:bg-gray-700/40 hover:bg-gray-100 dark:hover:bg-gray-700/60 transition"
+                      >
+                        <span className="text-sm font-semibold text-gray-900 dark:text-white">
+                          {formatMonth(periodKey)}
                         </span>
-                        <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">
-                          {statement.roleName} · {statement.scopeLabel}
+                        <span className="text-xs text-gray-500 dark:text-gray-400">
+                          {periodStatements.length} statement{periodStatements.length !== 1 ? 's' : ''}
                         </span>
-                        <span className="mt-1.5 flex items-center gap-2">
-                          <TierBadge
-                            tier={statement.qualification.tier}
-                            label={statement.qualification.label}
-                            proposed={statement.qualification.status === 'proposed'}
-                          />
-                          <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">
-                            Net {formatZMW(statement.netCashPay)}
-                          </span>
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                      </button>
+                      {expanded && (
+                        <ul className="space-y-2 p-2">
+                          {periodStatements.map((statement) => (
+                            <li key={statement.id}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedId(statement.id);
+                                  setNotice(null);
+                                }}
+                                className={`flex w-full items-start gap-3 rounded-xl border px-4 py-3 text-left transition ${
+                                  selectedId === statement.id
+                                    ? 'border-brand-300 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10'
+                                    : 'border-gray-200 hover:border-brand-200 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700/40'
+                                }`}
+                              >
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-[11px] font-bold text-gray-600 dark:bg-gray-700 dark:text-gray-200">
+                                  {initialsOf(statement.managerName)}
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex items-center justify-between gap-2">
+                                    <span className="truncate text-sm font-semibold text-gray-900 dark:text-white">
+                                      {statement.managerName}
+                                    </span>
+                                    <StatusBadge status={statement.status} />
+                                  </span>
+                                  <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">
+                                    {statement.roleName} · {statement.scopeLabel}
+                                  </span>
+                                  <span className="mt-1.5 flex items-center gap-2">
+                                    <TierBadge
+                                      tier={statement.qualification?.tier ?? null}
+                                      label={statement.qualification?.label ?? ""}
+                                      proposed={statement.qualification?.status === 'proposed'}
+                                    />
+                                    <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                                      Net {formatZMW(statement.netCashPay)}
+                                    </span>
+                                  </span>
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </SectionCard>
         </aside>
@@ -482,9 +518,9 @@ export default function RemunerationApprovalsPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge status={selected.status} />
                     <TierBadge
-                      tier={selected.qualification.tier}
-                      label={selected.qualification.label}
-                      proposed={selected.qualification.status === 'proposed'}
+                      tier={selected.qualification?.tier ?? null}
+                      label={selected.qualification?.label ?? ""}
+                      proposed={selected.qualification?.status === 'proposed'}
                     />
                   </div>
                 }
@@ -495,7 +531,7 @@ export default function RemunerationApprovalsPage() {
                       Qualification
                     </dt>
                     <dd className="mt-1 text-sm text-gray-800 dark:text-gray-100">
-                      {selected.qualification.reason}
+                      {selected.qualification?.reason ?? ""}
                     </dd>
                   </div>
                   <div>
@@ -575,7 +611,7 @@ export default function RemunerationApprovalsPage() {
                         </PrimaryButton>
                       </>
                     ) : null}
-                    {selected.status === 'approved' ? (
+                    {selected.status === 'approved' && canFinalise ? (
                       <PrimaryButton
                         onClick={() => act('finalised')}
                         disabled={working || bulkApproving || blockingErrors.length > 0}
@@ -702,7 +738,7 @@ export default function RemunerationApprovalsPage() {
         ) : historyError ? (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
             <p>{historyError}</p>
-            <SecondaryButton onClick={() => loadApprovedHistory(period)} className="mt-3">
+            <SecondaryButton onClick={() => loadApprovedHistory()} className="mt-3">
               Retry
             </SecondaryButton>
           </div>
@@ -751,9 +787,9 @@ export default function RemunerationApprovalsPage() {
                     </td>
                     <td className="py-3 pr-4">
                       <TierBadge
-                        tier={statement.qualification.tier}
-                        label={statement.qualification.label}
-                        proposed={statement.qualification.status === 'proposed'}
+                        tier={statement.qualification?.tier ?? null}
+                        label={statement.qualification?.label ?? ""}
+                        proposed={statement.qualification?.status === 'proposed'}
                       />
                     </td>
                     <td className="py-3 pr-4 text-gray-600 dark:text-gray-300">

@@ -25,6 +25,7 @@ import {
   type PerformanceCriteriaParams,
   type PerformancePayload,
 } from '@/services/RemunerationService';
+import { getUserId } from '@/utils/userContext';
 
 const POSITION_API_OVERRIDES: Record<string, string> = {
   provincial_manager: 'province_manager',
@@ -90,6 +91,8 @@ export default function RemunerationCalculatorPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [submittedCount, setSubmittedCount] = useState(0);
 
+  const canSubmitForApproval = [9, 2706].includes(getUserId());
+
   const scopedManagers = useMemo(
     () => managers.filter((manager) => manager.jobPosition !== 'Loan Consultant' && manager.jobPosition !== 'No Position'),
     [managers]
@@ -145,7 +148,7 @@ export default function RemunerationCalculatorPage() {
       const position = derivePositionApiString(manager.jobPosition, manager.roleId);
       if (!position) return null;
 
-      const params: PerformanceCriteriaParams = { job_position: position };
+      const params: PerformanceCriteriaParams = { job_position: position, user_id: manager.id };
       const officeId = manager.scope.officeId;
       if (officeId && officeId > 0) params.office_id = String(officeId);
 
@@ -212,7 +215,7 @@ export default function RemunerationCalculatorPage() {
         try {
           const position = derivePositionApiString(manager.jobPosition, manager.roleId);
           if (position) {
-            const params: PerformanceCriteriaParams = { job_position: position };
+            const params: PerformanceCriteriaParams = { job_position: position, user_id: manager.id };
             const officeId = manager.scope.officeId;
             if (officeId && officeId > 0) params.office_id = String(officeId);
             params.start_date = start;
@@ -525,13 +528,19 @@ export default function RemunerationCalculatorPage() {
                   >
                     {calculating ? 'Calculating all…' : 'Calculate all statements'}
                   </PrimaryButton>
-                  <SecondaryButton
-                    onClick={submitAll}
-                    disabled={saving || !allCalculated || allSaved || rows.length === 0}
-                    className="w-full"
-                  >
-                    {saving ? 'Submitting…' : 'Submit all for approval'}
-                  </SecondaryButton>
+                  {canSubmitForApproval ? (
+                    <SecondaryButton
+                      onClick={submitAll}
+                      disabled={saving || !allCalculated || allSaved || rows.length === 0}
+                      className="w-full"
+                    >
+                      {saving ? 'Submitting…' : 'Submit all for approval'}
+                    </SecondaryButton>
+                  ) : (
+                    <p className="text-xs text-gray-500 dark:text-gray-400 text-center">
+                      Only PM Pethias can submit for approval
+                    </p>
+                  )}
                   {submittedCount > 0 && (
                     <SecondaryButton onClick={() => setSubmittedCount(0)} className="w-full">
                       Dismiss notice
@@ -559,12 +568,18 @@ export default function RemunerationCalculatorPage() {
                   >
                     {calculating ? 'Calculating all…' : 'Calculate all statements'}
                   </PrimaryButton>
-                  <SecondaryButton
-                    onClick={submitAll}
-                    disabled={saving || !allCalculated || allSaved || rows.length === 0}
-                  >
-                    {saving ? 'Submitting…' : 'Submit all for approval'}
-                  </SecondaryButton>
+                  {canSubmitForApproval ? (
+                    <SecondaryButton
+                      onClick={submitAll}
+                      disabled={saving || !allCalculated || allSaved || rows.length === 0}
+                    >
+                      {saving ? 'Submitting…' : 'Submit all for approval'}
+                    </SecondaryButton>
+                  ) : (
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                      Only PM Pethias can submit for approval
+                    </p>
+                  )}
                 </div>
               }
             >

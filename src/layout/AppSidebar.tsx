@@ -66,6 +66,9 @@ const RoleCardIconComponent = () => (
   </svg>
 );
 
+const REMUNERATION_ALLOWED_USER_IDS = [963, 938, 9, 1921, 2706, 2, 3];
+const APPROVED_STATEMENTS_ALLOWED_USER_IDS = [963, 938, 9, 1921, 2706, 2, 3];
+
 const navItems: NavItem[] = [
   {
     icon: <GridIcon />,
@@ -112,12 +115,13 @@ const navItems: NavItem[] = [
     name: "Remuneration",
     icon: <PayrollIcon />,
     subItems: [
-      { name: "Dashboard", path: "/remuneration", pro: false, new: true },
+      // { name: "Dashboard", path: "/remuneration", pro: false, new: true },
       // { name: "Managers", path: "/remuneration/managers", pro: false },
       { name: "Calculator", path: "/remuneration/calculator", pro: false },
       { name: "Approvals", path: "/remuneration/approvals", pro: false },
-      { name: "Structure", path: "/remuneration/structure", pro: false },
-      { name: "Reports", path: "/remuneration/reports", pro: false },
+      { name: "Approved Statements", path: "/remuneration/approved", pro: false, new: true },
+      // { name: "Structure", path: "/remuneration/structure", pro: false },
+      // { name: "Reports", path: "/remuneration/reports", pro: false },
     ],
   },
   {
@@ -143,6 +147,66 @@ const AppSidebar: React.FC = () => {
     {}
   );
   const subMenuRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
+  const [currentPositionId, setCurrentPositionId] = useState<number | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const stored = localStorage.getItem('thisUser');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed && typeof parsed.id !== 'undefined') setCurrentUserId(Number(parsed.id));
+          let pos: number | null = null;
+          const rawPos = parsed?.position_id ?? parsed?.job_position ?? parsed?.jobPosition ?? parsed?.positionId;
+          if (rawPos !== undefined && rawPos !== null) pos = Number(rawPos);
+          // Fallback: resolve from position/role/tier strings
+          if (pos === null || Number.isNaN(pos)) {
+            const roleStr = String(parsed?.position || parsed?.role || parsed?.tier || parsed?.positionName || '').toLowerCase();
+            if (roleStr.includes('provincial')) pos = 2;
+          }
+          setCurrentPositionId(pos);
+        }
+      } catch {
+        // ignore
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const visibleNavItems = useMemo(() => {
+    const isAllowedById = currentUserId !== null && REMUNERATION_ALLOWED_USER_IDS.includes(currentUserId);
+    const isProvincialManager = currentPositionId === 2;
+    const showApprovedStatements = currentUserId !== null && APPROVED_STATEMENTS_ALLOWED_USER_IDS.includes(currentUserId);
+
+    if (!isAllowedById && !isProvincialManager) {
+      return navItems.filter((nav) => nav.name !== 'Remuneration');
+    }
+
+    let subItems;
+    if (isProvincialManager && !isAllowedById) {
+      subItems = [{ name: 'Provincial Approvals', path: '/remuneration/provincial-approvals', pro: false, new: true }];
+    } else {
+      subItems = [
+        // { name: 'Dashboard', path: '/remuneration', pro: false, new: true },
+        { name: 'Calculator', path: '/remuneration/calculator', pro: false },
+        { name: 'Approvals', path: '/remuneration/approvals', pro: false },
+        // { name: 'Structure', path: '/remuneration/structure', pro: false },
+        // { name: 'Reports', path: '/remuneration/reports', pro: false },
+      ];
+      if (showApprovedStatements) {
+        subItems.splice(3, 0, { name: 'Approved Statements', path: '/remuneration/approved', pro: false });
+      }
+    }
+
+    return navItems.map((nav) => {
+      if (nav.name === 'Remuneration') {
+        return { ...nav, subItems };
+      }
+      return nav;
+    });
+  }, [currentUserId, currentPositionId]);
 
   const isActive = useCallback((path: string) => path === pathname, [pathname]);
 
@@ -391,7 +455,7 @@ const AppSidebar: React.FC = () => {
                     <HorizontaLDots />
                   )}
                 </h2>
-                {renderMenuItems(navItems)}
+                {renderMenuItems(visibleNavItems)}
               </div>
             </div>
           </nav>
