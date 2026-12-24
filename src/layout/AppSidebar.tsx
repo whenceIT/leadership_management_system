@@ -119,7 +119,7 @@ const navItems: NavItem[] = [
       // { name: "Dashboard", path: "/remuneration", pro: false, new: true },
       // { name: "Managers", path: "/remuneration/managers", pro: false },
       { name: "Calculator", path: "/remuneration/calculator", pro: false },
-      { name: "Approvals", path: "/remuneration/approvals", pro: false },
+      // { name: "Approvals", path: "/remuneration/approvals", pro: false },
       { name: "Province Approvals", path: "/remuneration/provincial-approvals", pro: false, new: true },
       { name: "Approved Statements", path: "/remuneration/approved", pro: false, new: true },
       // { name: "Structure", path: "/remuneration/structure", pro: false },
