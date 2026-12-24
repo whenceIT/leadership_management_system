@@ -65,12 +65,15 @@ export default function RemunerationApprovedPage() {
 
   const resolveRole = (s: RemunerationStatement) =>
     s.roleName || managerById.get(s.managerId)?.roleName || '—';
-  const resolveScope = (s: RemunerationStatement) =>
-    s.scopeLabel ||
-    managerById.get(s.managerId)?.scope.officeName ||
-    managerById.get(s.managerId)?.scope.districtName ||
-    managerById.get(s.managerId)?.scope.provinceName ||
-    '—';
+  const resolveScope = (s: RemunerationStatement) => {
+    const mgr = managerById.get(s.managerId);
+    const parts = [
+      s.roleName || mgr?.roleName,
+      s.scopeLabel || mgr?.scope?.officeName,
+      mgr?.scope?.districtName,
+    ].filter(Boolean);
+    return parts.length ? parts.join(' · ') : '—';
+  };
 
   const periods = useMemo(
     () => Array.from(new Set(statements.map((s) => s.period))).sort().reverse(),

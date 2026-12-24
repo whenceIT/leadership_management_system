@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useSidebar } from "../context/SidebarContext";
+import { getUserRole } from '@/utils/userContext';
 import {
   AccountingIcon,
   AdvancesIcon,
@@ -66,8 +67,8 @@ const RoleCardIconComponent = () => (
   </svg>
 );
 
-const REMUNERATION_ALLOWED_USER_IDS = [963, 938, 9, 1921, 2706, 2, 3];
-const APPROVED_STATEMENTS_ALLOWED_USER_IDS = [963, 938, 9, 1921, 2706, 2, 3];
+const REMUNERATION_ALLOWED_USER_IDS = [963, 938, 9, 1921, 2, 3];
+const APPROVED_STATEMENTS_ALLOWED_USER_IDS = [963, 938, 9, 1921, 2, 3];
 
 const navItems: NavItem[] = [
   {
@@ -119,6 +120,7 @@ const navItems: NavItem[] = [
       // { name: "Managers", path: "/remuneration/managers", pro: false },
       { name: "Calculator", path: "/remuneration/calculator", pro: false },
       { name: "Approvals", path: "/remuneration/approvals", pro: false },
+      { name: "Province Approvals", path: "/remuneration/provincial-approvals", pro: false, new: true },
       { name: "Approved Statements", path: "/remuneration/approved", pro: false, new: true },
       // { name: "Structure", path: "/remuneration/structure", pro: false },
       // { name: "Reports", path: "/remuneration/reports", pro: false },
@@ -175,38 +177,40 @@ const AppSidebar: React.FC = () => {
     return () => clearTimeout(timer);
   }, []);
 
-  const visibleNavItems = useMemo(() => {
-    const isAllowedById = currentUserId !== null && REMUNERATION_ALLOWED_USER_IDS.includes(currentUserId);
-    const isProvincialManager = currentPositionId === 2;
-    const showApprovedStatements = currentUserId !== null && APPROVED_STATEMENTS_ALLOWED_USER_IDS.includes(currentUserId);
+  const [isProvincialManager, setIsProvincialManager] = useState(false);
+  const [isAdminUser, setIsAdminUser] = useState(false);
 
-    if (!isAllowedById && !isProvincialManager) {
-      return navItems.filter((nav) => nav.name !== 'Remuneration');
-    }
-
-    let subItems;
-    if (isProvincialManager && !isAllowedById) {
-      subItems = [{ name: 'Provincial Approvals', path: '/remuneration/provincial-approvals', pro: false, new: true }];
-    } else {
-      subItems = [
-        // { name: 'Dashboard', path: '/remuneration', pro: false, new: true },
-        { name: 'Calculator', path: '/remuneration/calculator', pro: false },
-        { name: 'Approvals', path: '/remuneration/approvals', pro: false },
-        // { name: 'Structure', path: '/remuneration/structure', pro: false },
-        // { name: 'Reports', path: '/remuneration/reports', pro: false },
-      ];
-      if (showApprovedStatements) {
-        subItems.splice(3, 0, { name: 'Approved Statements', path: '/remuneration/approved', pro: false });
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const stored = localStorage.getItem('thisUser');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          const userId = parsed && typeof parsed.id !== 'undefined' ? Number(parsed.id) : null;
+          if (userId !== null && [963, 938, 9, 1921, 2, 3].includes(userId)) {
+            setIsAdminUser(true);
+          }
+          const jobPos = parsed?.job_position ?? parsed?.jobPosition ?? parsed?.position_id ?? parsed?.positionId;
+          const roleStr = String(parsed?.position || parsed?.role || parsed?.tier || parsed?.positionName || '').toLowerCase();
+          if (Number(jobPos) === 2 || roleStr.includes('provincial')) {
+            setIsProvincialManager(true);
+          }
+        }
+      } catch {
+        // ignore
       }
-    }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
-    return navItems.map((nav) => {
-      if (nav.name === 'Remuneration') {
-        return { ...nav, subItems };
-      }
-      return nav;
-    });
-  }, [currentUserId, currentPositionId]);
+  const visibleNavItems = (!isAdminUser && !isProvincialManager)
+    ? navItems.filter((nav) => nav.name !== 'Remuneration')
+    : isProvincialManager && !isAdminUser
+    ? navItems.map((nav) => {
+        if (nav.name !== 'Remuneration') return nav;
+        return { ...nav, subItems: [{ name: 'Province Approvals', path: '/remuneration/provincial-approvals', pro: false, new: true }] };
+      })
+    : navItems;
 
   const isActive = useCallback((path: string) => path === pathname, [pathname]);
 

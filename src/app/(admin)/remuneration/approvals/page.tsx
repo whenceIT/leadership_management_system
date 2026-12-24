@@ -17,9 +17,10 @@ import {
   inputClass,
 } from '@/components/remuneration/ui';
 import { currentPeriod, formatMonth, formatZMW, initialsOf, periodList } from '@/lib/remuneration/format';
-import type { AuditEntry, RemunerationStatement, StatementStatus } from '@/lib/remuneration/types';
+import type { AuditEntry, ManagerProfile, RemunerationStatement, StatementStatus } from '@/lib/remuneration/types';
 import { getUserId } from '@/utils/userContext';
 import {
+  fetchManagers,
   fetchStatementDetail,
   fetchStatementsFromBackend,
   updateStatementStatus,
@@ -71,8 +72,25 @@ export default function RemunerationApprovalsPage() {
   const [approvedHistory, setApprovedHistory] = useState<RemunerationStatement[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
-  const canFinalise = getUserId() === 2708;
   const [expandedPeriods, setExpandedPeriods] = useState<Set<string>>(new Set());
+  const [managers, setManagers] = useState<ManagerProfile[]>([]);
+  const canFinalise = getUserId() === 2708;
+
+  const managerById = useMemo(() => {
+    const map = new Map<string, ManagerProfile>();
+    managers.forEach((m) => map.set(m.id, m));
+    return map;
+  }, [managers]);
+
+  const resolveScope = (s: RemunerationStatement) => {
+    const mgr = managerById.get(s.managerId);
+    const parts = [
+      s.roleName || mgr?.roleName,
+      s.scopeLabel || mgr?.scope?.officeName,
+      mgr?.scope?.districtName,
+    ].filter(Boolean);
+    return parts.length ? parts.join(' · ') : '—';
+  };
 
   const downloadStatementsCsv = (
     rows: RemunerationStatement[],
@@ -97,7 +115,7 @@ export default function RemunerationApprovalsPage() {
     const csvRows = rows.map((s) => [
       s.managerName,
       s.roleName,
-      s.scopeLabel,
+      resolveScope(s),
       s.period,
       s.qualification?.tier ?? '',
       s.qualification?.label ?? "",
@@ -125,9 +143,13 @@ export default function RemunerationApprovalsPage() {
       setLoading(true);
       setError(null);
       try {
-        const response = await fetchStatementsFromBackend();
-        setStatements(response.statements);
-        setCounts(response.counts);
+        const [managersRes, statementsRes] = await Promise.all([
+          fetchManagers(),
+          fetchStatementsFromBackend(),
+        ]);
+        setManagers(managersRes.managers);
+        setStatements(statementsRes.statements);
+        setCounts(statementsRes.counts);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to load the approval queue.');
       } finally {
@@ -482,7 +504,7 @@ export default function RemunerationApprovalsPage() {
                                     <StatusBadge status={statement.status} />
                                   </span>
                                   <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">
-                                    {statement.roleName} · {statement.scopeLabel}
+                                    {resolveScope(statement)}
                                   </span>
                                   <span className="mt-1.5 flex items-center gap-2">
                                     <TierBadge
@@ -513,7 +535,7 @@ export default function RemunerationApprovalsPage() {
             <>
               <SectionCard
                 title={`${selected.managerName} — ${selected.roleName}`}
-                description={`${selected.scopeLabel} · ${formatMonth(selected.period)} · prepared by ${selected.createdBy}`}
+                description={`${resolveScope(selected)} · ${formatMonth(selected.period)} · prepared by ${selected.createdBy}`}
                 actions={
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge status={selected.status} />
@@ -779,7 +801,7 @@ export default function RemunerationApprovalsPage() {
                         {statement.managerName}
                       </button>
                       <p className="text-xs text-gray-400 dark:text-gray-500">
-                        {statement.scopeLabel}
+                        {resolveScope(statement)}
                       </p>
                     </td>
                     <td className="py-3 pr-4 text-gray-600 dark:text-gray-300">

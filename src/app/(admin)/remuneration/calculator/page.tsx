@@ -91,7 +91,7 @@ export default function RemunerationCalculatorPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [submittedCount, setSubmittedCount] = useState(0);
 
-  const canSubmitForApproval = [9, 2706].includes(getUserId());
+  const canSubmitForApproval = [9].includes(getUserId());
 
   const scopedManagers = useMemo(
     () => managers.filter((manager) => manager.jobPosition !== 'Loan Consultant' && manager.jobPosition !== 'No Position'),

@@ -22,7 +22,7 @@ import { getProvinceId, getUserData, getUserId } from '@/utils/userContext';
 import {
   fetchManagers,
   fetchStatementDetail,
-  fetchStatementsFromBackend,
+  fetchStatementsByProvince,
   updateStatementStatus,
   type ServiceAssessment,
 } from '@/services/RemunerationService';
@@ -144,17 +144,13 @@ export default function RemunerationApprovalsPage() {
       setLoading(true);
       setError(null);
       try {
+        const provinceId = userProvinceId || 1;
         const [managersRes, statementsRes] = await Promise.all([
           fetchManagers(),
-          fetchStatementsFromBackend(),
+          fetchStatementsByProvince(provinceId),
         ]);
         setManagers(managersRes.managers);
-        const provinceFiltered = statementsRes.statements.filter((s) => {
-          if (!userProvinceId) return true;
-          const mgr = managersRes.managers.find((m) => m.id === s.managerId);
-          return mgr?.scope.provinceId === userProvinceId;
-        });
-        setStatements(provinceFiltered);
+        setStatements(statementsRes.statements);
         setCounts(statementsRes.counts);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to load the approval queue.');
@@ -177,17 +173,13 @@ export default function RemunerationApprovalsPage() {
     setHistoryLoading(true);
     setHistoryError(null);
     try {
+      const provinceId = userProvinceId || 1;
       const [managersRes, statementsRes] = await Promise.all([
         fetchManagers(),
-        fetchStatementsFromBackend(),
+        fetchStatementsByProvince(provinceId),
       ]);
       setManagers(managersRes.managers);
-      const provinceFiltered = statementsRes.statements.filter((s) => {
-        if (!userProvinceId) return true;
-        const mgr = managersRes.managers.find((m) => m.id === s.managerId);
-        return mgr?.scope.provinceId === userProvinceId;
-      });
-      const combined = [...provinceFiltered]
+      const combined = [...statementsRes.statements]
         .filter((s) => s.status === 'approved' || s.status === 'finalised')
         .sort((a, b) => (b.approvedAt ?? b.updatedAt).localeCompare(a.approvedAt ?? a.updatedAt));
       setApprovedHistory(combined);

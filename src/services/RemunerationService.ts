@@ -489,6 +489,12 @@ export function fetchStatementsFromBackend(params?: {
   );
 }
 
+export function fetchStatementsByProvince(provinceId: number | string): Promise<StatementsResponse> {
+  return request<StatementsResponse>(
+    `https://smartbackend.whencefinancesystem.com/api/remuneration/statements/province/${provinceId}`
+  );
+}
+
 export function saveStatement(payload: {
   managerId: string;
   period: string;
