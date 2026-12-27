@@ -2,10 +2,14 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { fetchOfficeUsers, OfficeUser, Loan } from '@/services/OfficeUserService';
+import { fetchStaffAdequacyPerformance } from '@/services/StaffAdequacyService';
 import { useOffice } from '@/hooks/useOffice';
 import { LoanConsultantMetricsService, LoanConsultantMetrics } from '@/services/LoanConsultantMetricsService';
 import { fetchVacancyImpact } from '@/services/VacancyImpactService';
 import { fetchLoanPortfolioLoad } from '@/services/LoanPortfolioLoadService';
+import { fetchVolumeAchievement } from '@/services/VolumeAchievementService';
+import { calculateStaffAdequacyScore } from '@/lib/staffing';
+import { fetchOfficeHeadlineKpi, isHeadlineKpi, normalizeHeadlineKpi } from '@/services/HeadlineKpiRollupService';
 
 interface ConsultantLevelViewProps {
   officeId: number | string;
@@ -42,8 +46,11 @@ export function ConsultantLevelView({ officeId, selectedKPI, onBack }: Consultan
   const [error, setError] = useState<string | null>(null);
   const [selectedMonthOffset, setSelectedMonthOffset] = useState(0); // 0 = current, 1 = last month, etc.
   const [managerCount, setManagerCount] = useState(0);
+  const [totalStaffCount, setTotalStaffCount] = useState<number | null>(null);
   const [vacancyImpactData, setVacancyImpactData] = useState<any>(null);
   const [portfolioLoadData, setPortfolioLoadData] = useState<any>(null);
+  const [volumeAchievementData, setVolumeAchievementData] = useState<any>(null);
+  const [headlineKpiData, setHeadlineKpiData] = useState<any>(null);
 
   const LC_TARGET = 40000; // Benchmark from Operational Guidelines (K40,000)
 
@@ -54,9 +61,7 @@ export function ConsultantLevelView({ officeId, selectedKPI, onBack }: Consultan
   // Branch Capacity & Staffing Adequacy
   const branchCapacity = office?.branchCapacity ? Number(office.branchCapacity) : null;
   const actualLCs = users.length;
-  const staffingAdequacy = branchCapacity && branchCapacity > 0
-    ? Math.round((actualLCs / branchCapacity) * 100)
-    : null;
+  const staffingAdequacy = calculateStaffAdequacyScore(actualLCs, branchCapacity);
   const staffingStatus: 'good' | 'warning' | 'critical' =
     staffingAdequacy === null ? 'warning'
     : staffingAdequacy >= 90 ? 'good'
@@ -135,6 +140,7 @@ export function ConsultantLevelView({ officeId, selectedKPI, onBack }: Consultan
     const loadUsers = async () => {
       try {
         setLoading(true);
+        setTotalStaffCount(null);
 
         // Format dates for API
         const formatISODate = (date: Date) => date.toISOString().split('T')[0];
@@ -154,12 +160,24 @@ export function ConsultantLevelView({ officeId, selectedKPI, onBack }: Consultan
         setManagerCount(officeUsersData.manager_users?.length || 0);
 
         // Fetch vacancy impact and portfolio load data for score calculation
-        const [vacancyImpact, portfolioLoad] = await Promise.all([
+        const [vacancyImpact, portfolioLoad, staffAdequacy, volumeAchievement, headlineMetric] = await Promise.all([
           fetchVacancyImpact(Number(officeId)),
-          fetchLoanPortfolioLoad(Number(officeId))
+          fetchLoanPortfolioLoad(Number(officeId)),
+          selectedKPI === 'Vacancy Impact' || selectedKPI === 'Portfolio Load Balance' || selectedKPI === 'Volume Achievement'
+            ? fetchStaffAdequacyPerformance(Number(officeId))
+            : Promise.resolve(null),
+          selectedKPI === 'Volume Achievement'
+            ? fetchVolumeAchievement(Number(officeId))
+            : Promise.resolve(null),
+          isHeadlineKpi(selectedKPI)
+            ? fetchOfficeHeadlineKpi(officeId, selectedKPI)
+            : Promise.resolve(null)
         ]);
         setVacancyImpactData(vacancyImpact);
         setPortfolioLoadData(portfolioLoad);
+        setTotalStaffCount(staffAdequacy?.total_staff ?? null);
+        setVolumeAchievementData(volumeAchievement);
+        setHeadlineKpiData(headlineMetric);
 
         // Enrich data with performance metrics
         const enriched = await Promise.all(officeUsersData.users.map(async user => {
@@ -239,7 +257,7 @@ export function ConsultantLevelView({ officeId, selectedKPI, onBack }: Consultan
     };
 
     loadUsers();
-  }, [officeId, performancePeriod, previousCyclePeriod, metricsService]);
+  }, [officeId, performancePeriod, previousCyclePeriod, metricsService, selectedKPI]);
 
   // Tier badge: color + label driven off performance, single source of truth
   const getTier = (performance: number) => {
@@ -254,6 +272,7 @@ export function ConsultantLevelView({ officeId, selectedKPI, onBack }: Consultan
     const avgDisbursedPerLC = totalDisbursedSum / users.length;
     const achievement = (avgDisbursedPerLC / LC_TARGET) * 100;
     return {
+      totalDisbursedSum,
       avgDisbursedPerLC,
       achievement: Math.min(achievement, 150),
       meetsTarget: achievement >= 100
@@ -265,6 +284,26 @@ export function ConsultantLevelView({ officeId, selectedKPI, onBack }: Consultan
   const isPortfolioLoadBalanceKPI = selectedKPI === 'Portfolio Load Balance';
 
   const branchScore = useMemo(() => {
+    if (isHeadlineKpi(selectedKPI) && headlineKpiData) {
+      const score = Number.parseFloat(String(headlineKpiData.average_score ?? headlineKpiData.kpi_score));
+      return Number.isFinite(score) ? score : null;
+    }
+    if (selectedKPI === 'Staff Adequacy Score') {
+      return loading ? null : staffingAdequacy;
+    }
+    if (isPortfolioLoadBalanceKPI && portfolioLoadData) {
+      const score = Number.parseFloat(String(portfolioLoadData.score));
+      if (Number.isFinite(score)) return score;
+    }
+    if (selectedKPI === 'Volume Achievement') {
+      const target = Number.parseFloat(String(volumeAchievementData?.branch_target ?? '420000'));
+      if (users.length > 0 && Number.isFinite(target) && target > 0) {
+        const totalDisbursed = users.reduce((sum, user) => sum + user.totalDisbursed, 0);
+        return totalDisbursed / target * 100;
+      }
+      const apiScore = Number.parseFloat(String(volumeAchievementData?.normalized_score));
+      return Number.isFinite(apiScore) ? apiScore : null;
+    }
     if (users.length === 0) return null;
     if (selectedKPI.includes('Productivity Achievement') || selectedKPI === 'Productivity Achievement Score') {
       return branchProductivity?.achievement ?? null;
@@ -286,7 +325,7 @@ export function ConsultantLevelView({ officeId, selectedKPI, onBack }: Consultan
     }
     const avgPerformance = users.reduce((sum, user) => sum + user.performance, 0) / users.length;
     return Math.min(avgPerformance, 100);
-  }, [users, selectedKPI, branchProductivity, vacancyImpactData, portfolioLoadData, isVacancyImpactKPI, isPortfolioLoadBalanceKPI]);
+  }, [users, selectedKPI, branchProductivity, vacancyImpactData, portfolioLoadData, volumeAchievementData, headlineKpiData, isVacancyImpactKPI, isPortfolioLoadBalanceKPI, staffingAdequacy, loading]);
 
   const avatarPalette = [
     'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300',
@@ -354,6 +393,28 @@ export function ConsultantLevelView({ officeId, selectedKPI, onBack }: Consultan
           </span>
         </div>
 
+        {(selectedKPI === 'Vacancy Impact' || selectedKPI === 'Portfolio Load Balance' || selectedKPI === 'Volume Achievement') && (
+          <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">Total Staff</span>
+            <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-gray-900 dark:text-white">
+              {totalStaffCount ?? '—'}
+            </div>
+          </div>
+        )}
+
+        {selectedKPI === 'Volume Achievement' && (
+          <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">Total Disbursed</span>
+            <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-gray-900 dark:text-white">
+              {branchProductivity?.totalDisbursedSum != null
+                ? `K${branchProductivity.totalDisbursedSum.toLocaleString()}`
+                : volumeAchievementData?.total_disbursement != null
+                  ? `K${Number(volumeAchievementData.total_disbursement).toLocaleString()}`
+                  : '—'}
+            </div>
+          </div>
+        )}
+
         {/* Branch Capacity + staffing bar */}
         <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">Branch Capacity</span>
@@ -416,14 +477,20 @@ export function ConsultantLevelView({ officeId, selectedKPI, onBack }: Consultan
           <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">Score</span>
           <div className="mt-1.5 flex items-baseline gap-1.5">
             <span className="font-mono text-2xl font-bold tabular-nums text-gray-900 dark:text-white">
-              {branchScore !== null ? `${branchScore.toFixed(1)}%` : '—'}
+              {branchScore !== null
+                ? `${branchScore.toFixed(normalizeHeadlineKpi(selectedKPI) === 'Product distribution mix' ? 3 : 1)}${normalizeHeadlineKpi(selectedKPI) === 'Product distribution mix' || normalizeHeadlineKpi(selectedKPI) === 'Product risk contribution' ? '' : '%'}`
+                : '—'}
             </span>
           </div>
           <span className="mt-1 inline-block text-xs text-gray-500 dark:text-gray-400">
-            {selectedKPI === 'Vacancy Impact'
+            {isHeadlineKpi(selectedKPI)
+              ? selectedKPI
+              : selectedKPI === 'Vacancy Impact'
               ? 'Vacancy Impact Score'
               : selectedKPI === 'Portfolio Load Balance'
                 ? 'Portfolio Load Balance Score'
+                : selectedKPI === 'Staff Adequacy Score'
+                  ? 'Staff Adequacy Score'
                 : selectedKPI.includes('Productivity Achievement') || selectedKPI === 'Productivity Achievement Score'
                   ? 'Productivity Achievement'
                   : 'Avg. Target Achievement'}

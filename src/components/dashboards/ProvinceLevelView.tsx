@@ -5,6 +5,7 @@ import { useProvincialData } from '@/hooks/useProvincialData';
 import { calculateCashPositionScore, kpiConfigs, calculateProvinceInstitutionAvg } from './ProvinceInstitutionAvg';
 import { KpiSummaryHeader } from './KpiSummaryHeader';
 import { getActualLCs } from '@/lib/staffing';
+import { normalizeHeadlineKpi } from '@/services/HeadlineKpiRollupService';
 
 interface ProvinceLevelViewProps {
   selectedKPI: string | null;
@@ -65,7 +66,7 @@ export function ProvinceLevelView({ selectedKPI, onProvinceClick, onInstitutionA
 
   // Function to get current period value for sorting
   const getCurrentPeriodValue = (province: any) => {
-    const config = kpiConfigs[selectedKPI || ''];
+    const config = kpiConfigs[normalizeHeadlineKpi(selectedKPI || '')];
     if (!config) return 0;
 
     const data = provincialData[province.id];
@@ -176,8 +177,9 @@ export function ProvinceLevelView({ selectedKPI, onProvinceClick, onInstitutionA
               <tr>
                 <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Province</th>
                 <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Offices Count</th>
-                {selectedKPI !== 'Productivity Achievement' && selectedKPI !== 'Productivity Achievement Score' && (
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Total Staff</th>
+                <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Total Staff</th>
+                {selectedKPI === 'Volume Achievement' && (
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Total Disbursed</th>
                 )}
                 <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Score</th>
                 <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Target</th>
@@ -197,13 +199,16 @@ export function ProvinceLevelView({ selectedKPI, onProvinceClick, onInstitutionA
                  let trend: '↑' | '↓' | '→' = '→';
                  let status: 'good' | 'warning' | 'critical' = 'warning';
                  let officesCount = 0;
-                 let actualLcs = 0;
+                 let totalStaff = 0;
 
                  if (data) {
                     officesCount = data.offices_count || 0;
-                    // Actual Loan Consultants (filled positions) — same source for every KPI,
-                    // so Staff Adequacy Score and Vacancy Impact show an identical count.
-                    actualLcs = getActualLCs(data);
+                    totalStaff = selectedKPI === 'Staff Adequacy Score'
+                      || selectedKPI === 'Vacancy Impact'
+                      || selectedKPI === 'Portfolio Load Balance'
+                      || selectedKPI === 'Volume Achievement'
+                      ? Number(data.total_staff ?? getActualLCs(data))
+                      : getActualLCs(data);
                   }
 
                       if (data) {
@@ -261,8 +266,13 @@ export function ProvinceLevelView({ selectedKPI, onProvinceClick, onInstitutionA
 
                        <td className="px-4 py-2 text-sm font-medium text-gray-900 dark:text-white">{province.name}</td>
                        <td className="px-4 py-2 text-sm font-semibold text-blue-600 dark:text-blue-400">{officesCount}</td>
-                       {selectedKPI !== 'Productivity Achievement' && selectedKPI !== 'Productivity Achievement Score' && (
-                         <td className="px-4 py-2 text-sm font-semibold text-green-600 dark:text-green-400">{actualLcs}</td>
+                       <td className="px-4 py-2 text-sm font-semibold text-green-600 dark:text-green-400">{totalStaff}</td>
+                       {selectedKPI === 'Volume Achievement' && (
+                         <td className="px-4 py-2 text-sm font-mono font-semibold text-gray-900 dark:text-white">
+                           {data?.total_disbursement != null
+                             ? `K${Number(data.total_disbursement).toLocaleString()}`
+                             : '--'}
+                         </td>
                        )}
                        <td className="px-4 py-2 text-sm font-semibold text-gray-900 dark:text-white">{provincialAvgSum}</td>
                        <td className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">{target}</td>

@@ -6,10 +6,11 @@ import { useProvince } from '@/hooks/useProvince';
 import { useOffice } from '@/hooks/useOffice';
 import { calculateCashPositionScore, kpiConfigs, calculateProvinceInstitutionAvg } from './ProvinceInstitutionAvg';
 import { KpiSummaryHeader } from './KpiSummaryHeader';
-import { getActualLCs } from '@/lib/staffing';
+import { calculateStaffAdequacyScore, getActualLCs } from '@/lib/staffing';
+import { fetchOfficeUsers } from '@/services/OfficeUserService';
 import { fetchDistrictStaffAdequacyPerformance } from '@/services/StaffAdequacyService';
 import { fetchDistrictProductivityAchievement } from '@/services/ProductivityAchievementService';
-import { fetchDistrictVolumeAchievement } from '@/services/VolumeAchievementService';
+import { fetchVolumeAchievementForOffices } from '@/services/VolumeAchievementService';
 import { fetchDistrictVacancyImpact } from '@/services/VacancyImpactService';
 import { fetchDistrictPortfolioQuality } from '@/services/PortfolioQualityService';
 import { fetchDistrictVettingCompliance } from '@/services/VettingComplianceService';
@@ -26,7 +27,8 @@ import { fetchDistrictEfficiencyRatio } from '@/services/EfficiencyRatioService'
 import { fetchDistrictProfitabilityContribution } from '@/services/ProfitabilityContributionService';
 import { fetchDistrictGrowthTrajectory } from '@/services/GrowthTrajectoryService';
 import { fetchCashHealthDistrict } from '@/services/CashPositionService';
-import { fetchDistrictLoanPortfolioLoad } from '@/services/LoanPortfolioLoadService';
+import { fetchLoanPortfolioLoadForOffices } from '@/services/LoanPortfolioLoadService';
+import { fetchHeadlineKpiForOffices, isHeadlineKpi, normalizeHeadlineKpi } from '@/services/HeadlineKpiRollupService';
 
 interface DistrictLevelViewProps {
   selectedKPI: string;
@@ -38,7 +40,7 @@ interface DistrictLevelViewProps {
 export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictClick, onBack }: DistrictLevelViewProps) {
   const { getDistrictsByProvince, loading: districtsLoading, error: districtsError } = useDistrict();
   const { getProvinceName } = useProvince();
-  const { offices } = useOffice();
+  const { offices, loading: officesLoading } = useOffice();
   
   const provinceName = getProvinceName(selectedProvince);
   const districts = useMemo(() => getDistrictsByProvince(selectedProvince), [selectedProvince, getDistrictsByProvince]);
@@ -59,13 +61,29 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
       let scoreA = 0;
       let scoreB = 0;
 
-      switch(selectedKPI) {
+      switch(normalizeHeadlineKpi(selectedKPI)) {
         case 'Staff Adequacy Score':
         case 'Productivity Achievement':
         case 'Productivity Achievement Score':
         case 'Vacancy Impact':
+        case 'Volume Achievement':
           scoreA = parseFloat(dataA.average_normalized_score || '0');
           scoreB = parseFloat(dataB.average_normalized_score || '0');
+          break;
+        case 'Portfolio quality':
+        case 'Product distribution mix':
+        case 'Revenue yield per product':
+        case 'Product risk contribution':
+        case 'Margin alignment with strategy':
+        case 'Default rate (branch, province, institutional)':
+        case 'Default aging analysis':
+        case 'Recovery rate within 3 months':
+        case 'Risk migration trends':
+        case 'Revenue achievement':
+        case 'Growth trajectory alignment':
+        case 'Profitability contribution':
+          scoreA = parseFloat(dataA.average_score || '0');
+          scoreB = parseFloat(dataB.average_score || '0');
           break;
         case 'Portfolio Load Balance':
         case 'Below-Threshold Risk':
@@ -97,26 +115,45 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
       const data = districtData[district.id];
       if (!data) return;
       
-      let score = 0;
-      switch(selectedKPI) {
+      let rawScore: number | string | null | undefined;
+      switch(normalizeHeadlineKpi(selectedKPI)) {
         case 'Staff Adequacy Score':
         case 'Productivity Achievement':
         case 'Productivity Achievement Score':
         case 'Vacancy Impact':
-          score = parseFloat(data.average_normalized_score || '0');
+        case 'Volume Achievement':
+          rawScore = data.average_normalized_score;
+          break;
+        case 'Portfolio quality':
+        case 'Product distribution mix':
+        case 'Revenue yield per product':
+        case 'Product risk contribution':
+        case 'Margin alignment with strategy':
+        case 'Default rate (branch, province, institutional)':
+        case 'Default aging analysis':
+        case 'Recovery rate within 3 months':
+        case 'Risk migration trends':
+        case 'Revenue achievement':
+        case 'Growth trajectory alignment':
+        case 'Profitability contribution':
+          rawScore = data.average_score;
           break;
         case 'Portfolio Load Balance':
         case 'Below-Threshold Risk':
-          score = parseFloat(data.average_score || '0');
+          rawScore = data.average_score;
           break;
         default:
-          score = parseFloat(data.average_score || '0');
+          rawScore = data.average_score;
           break;
       }
-      
-      if (!isNaN(score)) {
-        total += score;
-        count++;
+      const score = rawScore == null ? NaN : Number.parseFloat(String(rawScore));
+
+      if (Number.isFinite(score)) {
+        const officeCount = Number(data.scored_offices_count ?? data.offices_count ?? 1);
+        if (officeCount > 0) {
+          total += score * officeCount;
+          count += officeCount;
+        }
       }
     });
     
@@ -129,9 +166,9 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
       return `${average.toFixed(2)}%`;
     } else if (selectedKPI === 'Portfolio Load Balance') {
       return `${average.toFixed(2)}%`;
-    } else if (selectedKPI === 'Product distribution mix') {
+    } else if (normalizeHeadlineKpi(selectedKPI) === 'Product distribution mix') {
       return `${average.toFixed(3)}`;
-    } else if (selectedKPI === 'Vetting compliance' || selectedKPI === 'Product risk contribution') {
+    } else if (normalizeHeadlineKpi(selectedKPI) === 'Product risk contribution') {
       return `${average.toFixed(2)}`;
     } else if (selectedKPI === 'Branch revenue') {
       return `K${average.toLocaleString()}`;
@@ -143,6 +180,10 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
   useEffect(() => {
     // Skip if no districts or no KPI selected
     if (!selectedKPI || districts.length === 0) return;
+    if (
+      (selectedKPI === 'Staff Adequacy Score' || selectedKPI === 'Portfolio Load Balance' || selectedKPI === 'Volume Achievement' || isHeadlineKpi(selectedKPI))
+      && officesLoading
+    ) return;
     
     const fetchKPI = async () => {
       setDataLoading(true);
@@ -153,20 +194,58 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
         for (const district of districts) {
           try {
             let data: any = null;
-            switch(selectedKPI) {
-               case 'Staff Adequacy Score':
-                 data = await fetchDistrictStaffAdequacyPerformance(district.id);
+            const districtOffices = offices.filter(office => String(office.districtId) === String(district.id));
+            const headlineMetricData = await fetchHeadlineKpiForOffices(
+              districtOffices.map(office => office.id),
+              selectedKPI
+            );
+
+            if (headlineMetricData) {
+              data = headlineMetricData;
+            } else switch(selectedKPI) {
+               case 'Staff Adequacy Score': {
+                 const districtStaffData = await fetchDistrictStaffAdequacyPerformance(district.id);
+                 const districtOffices = offices.filter(office => String(office.districtId) === String(district.id));
+                 const officeScores = await Promise.all(districtOffices.map(async office => {
+                   const officeUsers = await fetchOfficeUsers(office.id);
+                   return calculateStaffAdequacyScore(officeUsers.users.length, office.branchCapacity);
+                 }));
+                 const validOfficeScores = officeScores.filter((score): score is number => score !== null);
+                 data = {
+                   ...districtStaffData,
+                   average_normalized_score: validOfficeScores.length > 0
+                     ? validOfficeScores.reduce((total, score) => total + score, 0) / validOfficeScores.length
+                     : null
+                 };
                  break;
+               }
                case 'Productivity Achievement':
                case 'Productivity Achievement Score':
                  data = await fetchDistrictProductivityAchievement(district.id);
                  break;
-              case 'Volume Achievement':
-                data = await fetchDistrictVolumeAchievement(district.id);
+              case 'Volume Achievement': {
+                const districtOffices = offices.filter(office => String(office.districtId) === String(district.id));
+                const [volumeAchievementData, staffAdequacyData] = await Promise.all([
+                  fetchVolumeAchievementForOffices(districtOffices.map(office => office.id)),
+                  fetchDistrictStaffAdequacyPerformance(district.id)
+                ]);
+                data = {
+                  ...volumeAchievementData,
+                  total_staff: staffAdequacyData.total_staff
+                };
                 break;
-              case 'Vacancy Impact':
-                data = await fetchDistrictVacancyImpact(district.id);
+              }
+              case 'Vacancy Impact': {
+                const [vacancyImpactData, staffAdequacyData] = await Promise.all([
+                  fetchDistrictVacancyImpact(district.id),
+                  fetchDistrictStaffAdequacyPerformance(district.id)
+                ]);
+                data = {
+                  ...vacancyImpactData,
+                  total_staff: staffAdequacyData.total_staff
+                };
                 break;
+              }
               case 'Portfolio Quality Score':
                 data = await fetchDistrictPortfolioQuality(district.id);
                 break;
@@ -212,9 +291,18 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
               case 'Cash Position Score':
                 data = await fetchCashHealthDistrict(district.id);
                 break;
-              case 'Portfolio Load Balance':
-                data = await fetchDistrictLoanPortfolioLoad(district.id);
+              case 'Portfolio Load Balance': {
+                const districtOffices = offices.filter(office => String(office.districtId) === String(district.id));
+                const [portfolioLoadData, staffAdequacyData] = await Promise.all([
+                  fetchLoanPortfolioLoadForOffices(districtOffices.map(office => office.id)),
+                  fetchDistrictStaffAdequacyPerformance(district.id)
+                ]);
+                data = {
+                  ...portfolioLoadData,
+                  total_staff: staffAdequacyData.total_staff
+                };
                 break;
+              }
             }
             newData[district.id] = data;
           } catch (err) {
@@ -231,7 +319,7 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
     };
 
     fetchKPI();
-  }, [selectedKPI, districts]);
+  }, [selectedKPI, districts, offices, officesLoading]);
 
   const getTrendBadge = (trend: '↑' | '↓' | '→') => {
     if (trend === '↑') return 'text-green-600 dark:text-gray-600 text-lg font-bold';
@@ -254,40 +342,41 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
   };
 
   const tableHeaders = useMemo(() => {
-    switch(selectedKPI) {
+    switch(normalizeHeadlineKpi(selectedKPI)) {
       case 'Staff Adequacy Score':
+      case 'Productivity Achievement':
       case 'Productivity Achievement Score':
         return ['District', 'Offices', 'Total Staff', 'Score', 'Target', 'Variance', 'Trend', 'Status'];
       case 'Vacancy Impact':
         return ['District', 'Offices', 'Total Staff', 'Score', 'Target', 'Variance', 'Trend', 'Status'];
       case 'Volume Achievement':
-        return ['District', 'Offices', 'Total Disbursed', 'Target', 'Score', 'Status'];
-      case 'Portfolio Quality Score':
-        return ['District', 'Offices', 'Outstanding', 'Overdue', 'PAR', 'Score', 'Status'];
+        return ['District', 'Offices', 'Total Staff', 'Total Disbursed', 'Target', 'Score', 'Status'];
+      case 'Portfolio quality':
+        return ['District', 'Offices', 'Outstanding', 'Overdue', 'Score', 'Status'];
       case 'Vetting compliance':
         return ['District', 'Offices', 'Avg Score', 'Weight', 'PP', 'Target', 'Status'];
       case 'Collection Efficiency':
         return ['District', 'Offices', 'Collections', 'Benchmark', 'Weight', 'Avg Score', 'Status'];
-      case 'Yield Achievement':
+      case 'Revenue yield per product':
         return ['District', 'Offices', 'Target', 'Weight', 'Avg Score', 'PP', 'Status'];
-      case 'Product diversification':
+      case 'Product distribution mix':
         return ['District', 'Offices', 'Avg HHI', 'Weight', 'PP', 'Status'];
-      case 'Product Risk Score':
-      case 'Month-1 Default Performance':
-      case 'Roll-Rate Control':
-      case 'Long-Term Delinquency Risk':
+      case 'Product risk contribution':
+      case 'Default rate (branch, province, institutional)':
+      case 'Risk migration trends':
+      case 'Default aging analysis':
         return ['District', 'Offices', 'Avg Score', 'Weight', 'PP', 'Status'];
-      case '3-Month Recovery Achievement':
+      case 'Recovery rate within 3 months':
         return ['District', 'Offices', 'Benchmark', 'Weight', 'Avg Score', 'PP', 'Status'];
-      case 'Revenue Achievement':
+      case 'Revenue achievement':
         return ['District', 'Offices', 'Period', 'Expected', 'Avg Score', 'Weight', 'PP', 'Status'];
-      case 'Efficiency Ratio (CIR)':
+      case 'Margin alignment with strategy':
         return ['District', 'Offices', 'Period', 'Target', 'Avg Score', 'Weight', 'PP', 'Status'];
-      case 'Profitability Contribution':
+      case 'Profitability contribution':
         return ['District', 'Offices', 'Period', 'Co. Net Contrib', 'Avg Score', 'Weight', 'PP', 'Status'];
       case 'Portfolio Load Balance':
         return ['District', 'Offices', 'Total Staff', 'Score', 'Target', 'Variance', 'Trend', 'Status'];
-      case 'Growth Trajectory':
+      case 'Growth trajectory alignment':
         return ['District', 'Offices', 'Benchmark', 'Weight', 'Avg Score', 'PP', 'Status'];
       case 'Cash Position Score':
         return ['District', 'Offices', 'Residual Cash', 'Net Cash Position', 'Min Loan Target', 'Defaults', 'Overall Score'];
@@ -296,7 +385,11 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
     }
   }, [selectedKPI]);
 
-  if (districtsLoading || dataLoading) {
+  if (
+    districtsLoading
+    || dataLoading
+    || ((selectedKPI === 'Staff Adequacy Score' || selectedKPI === 'Portfolio Load Balance' || selectedKPI === 'Volume Achievement' || isHeadlineKpi(selectedKPI)) && officesLoading)
+  ) {
     return (
       <div className="flex flex-col items-center justify-center py-12">
         <div className="relative">
@@ -425,14 +518,29 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
               }
 
               if (data) {
-                switch(selectedKPI) {
+                switch(normalizeHeadlineKpi(selectedKPI)) {
                    case 'Staff Adequacy Score':
                    case 'Productivity Achievement':
                    case 'Productivity Achievement Score': {
                      const officesCount = district.offices_count || 0;
-                      const totalStaff = getActualLCs(data);
-                     const score = parseFloat(data?.average_normalized_score || '0');
+                      const totalStaff = selectedKPI === 'Productivity Achievement' || selectedKPI === 'Productivity Achievement Score'
+                        ? getActualLCs(data)
+                        : data.total_staff ?? getActualLCs(data);
+                     const rawScore = data.average_normalized_score;
+                     const score = rawScore == null ? NaN : Number.parseFloat(String(rawScore));
                      const target = '90%';
+                     if (!Number.isFinite(score)) {
+                       rowData = [
+                         district.name,
+                         officesCount,
+                         totalStaff,
+                         '--',
+                         target,
+                         '--',
+                         <span key="trend" className={getTrendBadge('→')}>→</span>
+                       ];
+                       break;
+                     }
                      const varianceNum = score - 90;
                      const variance = varianceNum >= 0 ? `+${varianceNum.toFixed(2)}%` : `${varianceNum.toFixed(2)}%`;
                      const trend: '↑' | '↓' | '→' = score >= 90 ? '↑' : score >= 70 ? '→' : '↓';
@@ -450,6 +558,7 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
                     }
                     case 'Vacancy Impact': {
                       const score = parseFloat(data.average_normalized_score || '0') * 100;
+                      const totalStaff = data.total_staff ?? getActualLCs(data);
                       status = score <= 10 ? 'good' : score <= 20 ? 'warning' : 'critical';
                       const target = '0%';
                       const varianceNum = score - 0;
@@ -458,7 +567,7 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
                       rowData = [
                         district.name,
                         district.offices_count || 0,
-                        getActualLCs(data),
+                        totalStaff,
                         `${score.toFixed(2)}%`,
                         target,
                         <span key="variance" className={getVarianceColor(variance)}>{variance}</span>,
@@ -484,40 +593,47 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
                       break;
                     }
                   case 'Volume Achievement': {
-                    const score = parseFloat(data.average_normalized_score || '0');
-                    status = score >= 100 ? 'good' : score >= 80 ? 'warning' : 'critical';
-                     rowData = [
-                       district.name,
-                       district.offices_count || 0,
-                       data.total_disbursement || '--',
-                       data.branch_target || '--',
-                       `${score.toFixed(2)}%`
-                     ];
+                    const rawScore = data.average_normalized_score;
+                    const score = rawScore == null ? NaN : Number.parseFloat(String(rawScore));
+                    status = Number.isFinite(score)
+                      ? score >= 100 ? 'good' : score >= 80 ? 'warning' : 'critical'
+                      : 'warning';
+                    const totalStaff = data.total_staff ?? getActualLCs(data);
+                    const totalDisbursement = data.total_disbursement == null
+                      ? NaN
+                      : Number.parseFloat(String(data.total_disbursement));
+                    const totalTarget = data.branch_target ?? '--';
+                    rowData = [
+                      district.name,
+                      data.offices_count ?? district.offices_count ?? 0,
+                      totalStaff,
+                      Number.isFinite(totalDisbursement) ? totalDisbursement.toLocaleString() : '--',
+                      totalTarget,
+                      Number.isFinite(score) ? `${score.toFixed(2)}%` : '--'
+                    ];
                     break;
                   }
-                  case 'Portfolio Quality Score': {
-                    const score = parseFloat(data.average_score || '0');
-                    status = score >= 92 ? 'good' : score >= 85 ? 'warning' : 'critical';
+                  case 'Portfolio quality': {
+                    const score = Number.parseFloat(String(data.PAR ?? data.average_score));
+                    status = !Number.isFinite(score) ? 'warning' : score <= 5 ? 'good' : score <= 10 ? 'warning' : 'critical';
                      rowData = [
                        district.name,
                        district.offices_count || 0,
                        data.total_outstanding || '--',
                        data.overdue_outstanding || '--',
-                       data.PAR || '--',
-                       `${score.toFixed(2)}%`
+                       Number.isFinite(score) ? `${score.toFixed(2)}%` : '--'
                      ];
                     break;
                   }
-                  case 'Vetting compliance': {
-                    const score = parseFloat(data.average_score?.replace('%', '') || '0');
-                    status = score >= 80 ? 'good' : 'critical';
+                  case 'Product risk contribution': {
+                    const score = Number.parseFloat(String(data.defaulted_rate ?? data.average_score));
+                    status = !Number.isFinite(score) ? 'warning' : score <= 1 ? 'good' : score <= 1.5 ? 'warning' : 'critical';
                      rowData = [
                        district.name,
                        district.offices_count || 0,
-                       data.average_score || '--',
+                       Number.isFinite(score) ? score.toFixed(2) : '--',
                        data.weight || '--',
-                       data.percentage_point || 0,
-                       data.target || '≥80%'
+                       data.percentage_point || 0
                      ];
                     break;
                   }
@@ -534,102 +650,120 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
                      ];
                     break;
                   }
-                  case 'Yield Achievement': {
-                    const score = parseFloat(data.average_score || '0');
-                    status = score >= 95 ? 'good' : score >= 85 ? 'warning' : 'critical';
+                  case 'Revenue yield per product': {
+                    const score = Number.parseFloat(String(data.average_score));
+                    const target = Number.parseFloat(String(data.target ?? '38.2'));
+                    status = !Number.isFinite(score) ? 'warning' : score >= target ? 'good' : score >= target * 0.9 ? 'warning' : 'critical';
                      rowData = [
                        district.name,
                        district.offices_count || 0,
                        data.target || '--',
                        data.weight || '--',
-                       `${score.toFixed(2)}%`,
+                       Number.isFinite(score) ? `${score.toFixed(2)}%` : '--',
                        data.percentage_point || 0
                      ];
                     break;
                   }
-                  case 'Product diversification': {
-                    const score = parseFloat(data.average_HHI || '0');
-                    status = score <= 2000 ? 'good' : score <= 3000 ? 'warning' : 'critical';
+                  case 'Product distribution mix': {
+                    const score = Number.parseFloat(String(data.average_HHI));
+                    status = !Number.isFinite(score) ? 'warning' : score < 0.3 ? 'good' : score < 0.4 ? 'warning' : 'critical';
                      rowData = [
                        district.name,
                        district.offices_count || 0,
-                       data.average_HHI || '--',
+                       Number.isFinite(score) ? score.toFixed(3) : '--',
                        data.weight || '--',
                        data.percentage_point || 0
                      ];
                     break;
                   }
-                  case 'Product Risk Score':
-                  case 'Month-1 Default Performance':
-                  case 'Roll-Rate Control':
-                  case 'Long-Term Delinquency Risk': {
-                    const score = parseFloat(data.average_score || '0');
-                    status = score >= 90 ? 'good' : score >= 70 ? 'warning' : 'critical';
+                  case 'Default rate (branch, province, institutional)':
+                  case 'Risk migration trends':
+                  case 'Default aging analysis': {
+                    const score = Number.parseFloat(String(data.average_score));
+                    const target = Number.parseFloat(String(data.target ?? (
+                      normalizeHeadlineKpi(selectedKPI) === 'Default rate (branch, province, institutional)'
+                        ? '15'
+                        : normalizeHeadlineKpi(selectedKPI) === 'Risk migration trends' ? '20' : '43.95'
+                    )));
+                    status = !Number.isFinite(score) ? 'warning' : score <= target ? 'good' : score <= target * 1.1 ? 'warning' : 'critical';
                      rowData = [
                        district.name,
                        district.offices_count || 0,
-                       `${score.toFixed(2)}%`,
+                       Number.isFinite(score) ? `${score.toFixed(2)}%` : '--',
                        data.weight || '--',
                        data.percentage_point || 0
                      ];
                     break;
                   }
-                  case '3-Month Recovery Achievement': {
-                    const score = parseFloat(data.average_score || '0');
-                    status = score >= 90 ? 'good' : score >= 70 ? 'warning' : 'critical';
+                  case 'Recovery rate within 3 months': {
+                    const score = Number.parseFloat(String(data.average_score));
+                    status = !Number.isFinite(score) ? 'warning' : score >= 100 ? 'good' : score >= 90 ? 'warning' : 'critical';
                      rowData = [
                        district.name,
                        district.offices_count || 0,
                        data.benchmark || '--',
                        data.weight || '--',
-                       `${score.toFixed(2)}%`,
+                       Number.isFinite(score) ? `${score.toFixed(2)}%` : '--',
                        data.percentage_point || 0
                      ];
                     break;
                   }
-                  case 'Revenue Achievement': {
-                    const score = parseFloat(data.average_score || '0');
-                    status = score >= 100 ? 'good' : score >= 85 ? 'warning' : 'critical';
+                  case 'Revenue achievement': {
+                    const score = Number.parseFloat(String(data.average_score));
+                    status = !Number.isFinite(score) ? 'warning' : score >= 100 ? 'good' : score >= 90 ? 'warning' : 'critical';
                      rowData = [
                        district.name,
                        district.offices_count || 0,
                        data.period || '--',
                        data.expected_revenue || '--',
-                       `${score.toFixed(2)}%`,
+                       Number.isFinite(score) ? `${score.toFixed(2)}%` : '--',
                        data.weight || '--',
                        data.percentage_point || 0
                      ];
                     break;
                   }
-                  case 'Efficiency Ratio (CIR)': {
-                    const score = parseFloat(data.average_score || '0');
-                    status = score >= 90 ? 'good' : score >= 75 ? 'warning' : 'critical';
+                  case 'Margin alignment with strategy': {
+                    const score = Number.parseFloat(String(data.average_score));
+                    const target = Number.parseFloat(String(data.target ?? '55'));
+                    status = !Number.isFinite(score) ? 'warning' : score <= target ? 'good' : score <= target * 1.1 ? 'warning' : 'critical';
                      rowData = [
                        district.name,
                        district.offices_count || 0,
                        data.period || '--',
                        data.target || '--',
-                       `${score.toFixed(2)}%`,
+                       Number.isFinite(score) ? `${score.toFixed(2)}%` : '--',
                        data.weight || '--',
                        data.percentage_point || 0
                      ];
                     break;
                   }
-                  case 'Profitability Contribution': {
-                    const score = parseFloat(data.average_score?.replace('%', '') || '0');
-                    status = score >= 90 ? 'good' : score >= 70 ? 'warning' : 'critical';
+                  case 'Profitability contribution': {
+                    const score = Number.parseFloat(String(data.average_score ?? data.score).replace('%', ''));
+                    status = !Number.isFinite(score) ? 'warning' : score >= 90 ? 'good' : score >= 70 ? 'warning' : 'critical';
                      rowData = [
                        district.name,
                        district.offices_count || 0,
                        data.period || '--',
                        data.company_net_contribution || '--',
-                       data.average_score || '--',
+                       Number.isFinite(score) ? `${score.toFixed(2)}%` : '--',
                        data.weight || '--',
                        data.percentage_point || 0
                      ];
                     break;
                    }
-                    case 'Growth Trajectory':
+                      case 'Growth trajectory alignment': {
+                      const score = Number.parseFloat(String(data.average_score ?? data.score));
+                        status = !Number.isFinite(score) ? 'warning' : score >= 2.5 ? 'good' : score >= 0 ? 'warning' : 'critical';
+                      rowData = [
+                        district.name,
+                        data.offices_count ?? district.offices_count ?? 0,
+                        '≥2.5% MoM growth',
+                        data.weight || '--',
+                        Number.isFinite(score) ? `${score.toFixed(2)}%` : '--',
+                        data.percentage_point ?? '--'
+                      ];
+                      break;
+                    }
                     case 'Cash Position Score': {
                       const financials = data?.financials || {};
                       // office_count comes from the districtHealth envelope; fall back to offices array length
@@ -648,17 +782,29 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
                       break;
                     }
                     case 'Portfolio Load Balance': {
-                      const districtOffices = offices.filter(o => String(o.districtId) === String(district.id));
-                      const totalStaff = districtOffices.reduce((sum, office) => sum + (office.user_count || 0), 0);
-                      const score = data?.average_score ? parseFloat(data.average_score) : 0;
-                      status = score >= 100 ? 'good' : score >= 70 ? 'warning' : 'critical';
+                      const totalStaff = data.total_staff ?? getActualLCs(data);
+                      const rawScore = data.average_score;
+                      const score = rawScore == null ? NaN : Number.parseFloat(String(rawScore));
                       const target = 'K300k-K380k';
+                      if (!Number.isFinite(score)) {
+                        rowData = [
+                          district.name,
+                          data.offices_count ?? district.offices_count ?? 0,
+                          totalStaff,
+                          '--',
+                          target,
+                          '--',
+                          <span key="trend" className={getTrendBadge('→')}>→</span>
+                        ];
+                        break;
+                      }
+                      status = score >= 100 ? 'good' : score >= 70 ? 'warning' : 'critical';
                       const varianceNum = score - 100;
                       const variance = `${varianceNum >= 0 ? '+' : ''}${varianceNum.toFixed(2)}%`;
                       const trend: '↑' | '↓' | '→' = score >= 100 ? '↑' : score >= 70 ? '→' : '↓';
                        rowData = [
                          district.name,
-                         district.offices_count || 0,
+                         data.offices_count ?? district.offices_count ?? 0,
                          totalStaff,
                          `${score.toFixed(2)}%`,
                          target,

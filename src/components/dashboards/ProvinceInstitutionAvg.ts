@@ -1,3 +1,5 @@
+import { normalizeHeadlineKpi } from '@/services/HeadlineKpiRollupService';
+
 export interface KPIConfig {
   getValue: (data: any) => number;
   getTarget: (data: any) => number;
@@ -323,7 +325,7 @@ export const kpiConfigs: Record<string, KPIConfig> = {
 
 export function calculateProvinceInstitutionAvg(selectedKPI: string | null, provincialData: Record<number, any>, provinces: any[]): string {
   if (!selectedKPI) return '--';
-  const config = kpiConfigs[selectedKPI];
+  const config = kpiConfigs[normalizeHeadlineKpi(selectedKPI)];
   if (!config) return '--';
 
   let total = 0;

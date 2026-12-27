@@ -30,6 +30,32 @@ export async function fetchLoanPortfolioLoad(branchId: number): Promise<LoanPort
   };
 }
 
+export async function fetchLoanPortfolioLoadForOffices(
+  officeIds: Array<number | string>
+): Promise<LoanPortfolioLoadData> {
+  const officeData = await Promise.all(
+    officeIds.map(officeId => fetchLoanPortfolioLoad(Number(officeId)))
+  );
+  const scores = officeData
+    .map(data => data.score ?? data.average_score)
+    .map(value => value == null ? NaN : Number.parseFloat(String(value)))
+    .filter(Number.isFinite);
+
+  return {
+    offices_count: officeData.length,
+    total_lcs: officeData.reduce((total, data) => {
+      const count = Number(data.total_lcs ?? 0);
+      return total + (Number.isFinite(count) ? count : 0);
+    }, 0),
+    average_score: scores.length > 0
+      ? (scores.reduce((total, score) => total + score, 0) / scores.length).toString()
+      : undefined,
+    weight: officeData[0]?.weight ?? '',
+    percentage_point: officeData.reduce((total, data) => total + (Number(data.percentage_point) || 0), 0),
+    target: 100
+  };
+}
+
 export async function fetchProvincialLoanPortfolioLoad(provinceId: number): Promise<LoanPortfolioLoadData> {
   const response = await fetch(`https://smartbackend.whencefinancesystem.com/portfolio-load-balance/province/${provinceId}`, {
     cache: "force-cache",

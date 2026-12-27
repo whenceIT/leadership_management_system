@@ -1,12 +1,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useOffice } from '@/hooks/useOffice';
 import { ProvinceService } from '@/services/ProvinceService';
 import { fetchProvincialStaffAdequacyPerformance } from '@/services/StaffAdequacyService';
 import { fetchProvincialProductivityAchievement } from '@/services/ProductivityAchievementService';
 import { fetchProvincialVacancyImpact } from '@/services/VacancyImpactService';
-import { fetchProvincialLoanPortfolioLoad } from '@/services/LoanPortfolioLoadService';
-import { fetchProvincialVolumeAchievement } from '@/services/VolumeAchievementService';
+import { fetchLoanPortfolioLoadForOffices } from '@/services/LoanPortfolioLoadService';
+import { fetchVolumeAchievementForOffices } from '@/services/VolumeAchievementService';
 import { fetchProvincialPortfolioQuality } from '@/services/PortfolioQualityService';
 import { fetchProvincialMonth1DefaultPerformance } from '@/services/Month1DefaultPerformanceService';
 import { fetchProvincialCollectionEfficiency } from '@/services/CollectionEfficiencyService';
@@ -21,12 +22,14 @@ import { fetchProvincialGrowthTrajectory } from '@/services/GrowthTrajectoryServ
 import { fetchProvincialRevenueAchievements } from '@/services/RevenueAchievementsService';
 import { fetchProvincialProfitabilityContribution } from '@/services/ProfitabilityContributionService';
 import { fetchProvincialCashPosition, fetchCashHealthProvince } from '@/services/CashPositionService';
+import { fetchHeadlineKpiForOffices, isHeadlineKpi } from '@/services/HeadlineKpiRollupService';
 
 export interface ProvincialData {
   [provinceId: number]: any;
 }
 
 export function useProvincialData(selectedKPI: string | null) {
+  const { offices, loading: officesLoading } = useOffice();
   const [provincialData, setProvincialData] = useState<ProvincialData>({});
   const [provinces, setProvinces] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -51,6 +54,7 @@ export function useProvincialData(selectedKPI: string | null) {
   useEffect(() => {
     const fetchData = async () => {
       if (!selectedKPI) return;
+      if ((selectedKPI === 'Portfolio Load Balance' || selectedKPI === 'Volume Achievement' || isHeadlineKpi(selectedKPI)) && officesLoading) return;
 
       setLoading(true);
       setError(null);
@@ -59,21 +63,49 @@ export function useProvincialData(selectedKPI: string | null) {
       try {
         for (const province of provinces) {
           try {
+            const provinceOffices = offices.filter(office => String(office.provinceId) === String(province.id));
+            const headlineMetricData = await fetchHeadlineKpiForOffices(
+              provinceOffices.map(office => office.id),
+              selectedKPI
+            );
+            if (headlineMetricData) {
+              newProvincialData[province.id] = headlineMetricData;
+              continue;
+            }
+
             if (selectedKPI === 'Staff Adequacy Score') {
               const data = await fetchProvincialStaffAdequacyPerformance(province.id);
               newProvincialData[province.id] = data;
-            } else if (selectedKPI === 'Productivity Achievement') {
+            } else if (selectedKPI === 'Productivity Achievement' || selectedKPI === 'Productivity Achievement Score') {
               const data = await fetchProvincialProductivityAchievement(province.id);
               newProvincialData[province.id] = data;
             } else if (selectedKPI === 'Vacancy Impact') {
-              const data = await fetchProvincialVacancyImpact(province.id);
-              newProvincialData[province.id] = data;
+              const [vacancyImpactData, staffAdequacyData] = await Promise.all([
+                fetchProvincialVacancyImpact(province.id),
+                fetchProvincialStaffAdequacyPerformance(province.id)
+              ]);
+              newProvincialData[province.id] = {
+                ...vacancyImpactData,
+                total_staff: staffAdequacyData.total_staff
+              };
             } else if (selectedKPI === 'Portfolio Load Balance') {
-              const data = await fetchProvincialLoanPortfolioLoad(province.id);
-              newProvincialData[province.id] = data;
+              const [portfolioLoadData, staffAdequacyData] = await Promise.all([
+                fetchLoanPortfolioLoadForOffices(provinceOffices.map(office => office.id)),
+                fetchProvincialStaffAdequacyPerformance(province.id)
+              ]);
+              newProvincialData[province.id] = {
+                ...portfolioLoadData,
+                total_staff: staffAdequacyData.total_staff
+              };
             } else if (selectedKPI === 'Volume Achievement') {
-              const data = await fetchProvincialVolumeAchievement(province.id);
-              newProvincialData[province.id] = data;
+              const [volumeAchievementData, staffAdequacyData] = await Promise.all([
+                fetchVolumeAchievementForOffices(provinceOffices.map(office => office.id)),
+                fetchProvincialStaffAdequacyPerformance(province.id)
+              ]);
+              newProvincialData[province.id] = {
+                ...volumeAchievementData,
+                total_staff: staffAdequacyData.total_staff
+              };
             } else if (selectedKPI === 'Portfolio quality') {
               const data = await fetchProvincialPortfolioQuality(province.id);
               newProvincialData[province.id] = data;
@@ -147,12 +179,12 @@ export function useProvincialData(selectedKPI: string | null) {
     if (selectedKPI && provinces.length > 0) {
       fetchData();
     }
-  }, [selectedKPI, provinces]);
+  }, [selectedKPI, provinces, offices, officesLoading]);
 
   return {
     provincialData,
     provinces,
-    loading,
+    loading: loading || ((selectedKPI === 'Portfolio Load Balance' || selectedKPI === 'Volume Achievement' || (selectedKPI !== null && isHeadlineKpi(selectedKPI))) && officesLoading),
     error
   };
 }

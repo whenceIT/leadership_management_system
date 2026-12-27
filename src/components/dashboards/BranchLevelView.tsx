@@ -28,10 +28,12 @@ import { fetchGrowthTrajectory } from '@/services/GrowthTrajectoryService';
 import { fetchRevenueAchievements } from '@/services/RevenueAchievementsService';
 import { fetchProfitabilityContribution } from '@/services/ProfitabilityContributionService';
 import { fetchCashHealthOffice } from '@/services/CashPositionService';
+import { fetchOfficeHeadlineKpi, normalizeHeadlineKpi } from '@/services/HeadlineKpiRollupService';
 import { ConsultantLevelView } from './ConsultantLevelView';
 import { KpiSummaryHeader } from './KpiSummaryHeader';
-import { getActualLCs } from '@/lib/staffing';
+import { calculateStaffAdequacyScore, getActualLCs } from '@/lib/staffing';
 import { getOfficeNameById } from '@/hooks/useOffice';
+import { fetchOfficeUsers } from '@/services/OfficeUserService';
 
 interface BranchLevelViewProps {
   selectedKPI: string;
@@ -93,21 +95,51 @@ export function BranchLevelView({ selectedKPI, selectedProvince, selectedDistric
           try {
             const branchId = String(branch.id);
             let data: any = null;
-            
-            switch(selectedKPI) {
-              case 'Staff Adequacy Score':
-                data = await fetchStaffAdequacyPerformance(parseInt(branchId));
+            const headlineKpiData = await fetchOfficeHeadlineKpi(branch.id, selectedKPI);
+
+            if (headlineKpiData) {
+              data = headlineKpiData;
+            } else switch(selectedKPI) {
+              case 'Staff Adequacy Score': {
+                const [staffAdequacyData, officeUsersData] = await Promise.all([
+                  fetchStaffAdequacyPerformance(parseInt(branchId)),
+                  fetchOfficeUsers(branch.id)
+                ]);
+                data = {
+                  ...staffAdequacyData,
+                  normalized_score: calculateStaffAdequacyScore(
+                    officeUsersData.users.length,
+                    branch.branchCapacity
+                  )
+                };
                 break;
+              }
               case 'Productivity Achievement':
               case 'Productivity Achievement Score':
                 data = await fetchProductivityAchievement(parseInt(branchId));
                 break;
-              case 'Volume Achievement':
-                data = await fetchVolumeAchievement(parseInt(branchId));
+              case 'Volume Achievement': {
+                const [volumeAchievementData, staffAdequacyData] = await Promise.all([
+                  fetchVolumeAchievement(parseInt(branchId)),
+                  fetchStaffAdequacyPerformance(parseInt(branchId))
+                ]);
+                data = {
+                  ...volumeAchievementData,
+                  total_staff: staffAdequacyData.total_staff
+                };
                 break;
-              case 'Vacancy Impact':
-                data = await fetchVacancyImpact(parseInt(branchId));
+              }
+              case 'Vacancy Impact': {
+                const [vacancyImpactData, staffAdequacyData] = await Promise.all([
+                  fetchVacancyImpact(parseInt(branchId)),
+                  fetchStaffAdequacyPerformance(parseInt(branchId))
+                ]);
+                data = {
+                  ...vacancyImpactData,
+                  total_staff: staffAdequacyData.total_staff
+                };
                 break;
+              }
               case 'Portfolio Quality Score':
                 data = await fetchPortfolioQuality(parseInt(branchId));
                 break;
@@ -153,9 +185,17 @@ export function BranchLevelView({ selectedKPI, selectedProvince, selectedDistric
               case 'Cash Position Score':
                 data = await fetchCashHealthOffice(parseInt(branchId));
                 break;
-              case 'Portfolio Load Balance':
-                data = await fetchLoanPortfolioLoad(parseInt(branchId));
+              case 'Portfolio Load Balance': {
+                const [portfolioLoadData, staffAdequacyData] = await Promise.all([
+                  fetchLoanPortfolioLoad(parseInt(branchId)),
+                  fetchStaffAdequacyPerformance(parseInt(branchId))
+                ]);
+                data = {
+                  ...portfolioLoadData,
+                  total_staff: staffAdequacyData.total_staff
+                };
                 break;
+              }
             }
             newBranchData[branchId] = data;
           } catch (err) {
@@ -239,19 +279,19 @@ export function BranchLevelView({ selectedKPI, selectedProvince, selectedDistric
 
     // Extract values based on KPI type
     if (selectedKPI === 'Staff Adequacy Score') {
-      current = data.normalized_score ? `${parseFloat(data.normalized_score).toFixed(2)}%` : '--';
+      const score = Number.parseFloat(String(data.normalized_score));
       target = '100%';
-      if (data.normalized_score) {
-        const score = parseFloat(data.normalized_score);
+      if (Number.isFinite(score)) {
+        current = `${score.toFixed(2)}%`;
         variance = `${(score - 100).toFixed(2)}%`;
         trend = score >= 90 ? '↑' : score >= 70 ? '→' : '↓';
         status = score >= 90 ? 'good' : score >= 70 ? 'warning' : 'critical';
       }
     } else if (selectedKPI === 'Productivity Achievement' || selectedKPI === 'Productivity Achievement Score') {
-      current = data.normalized_score ? `${parseFloat(data.normalized_score).toFixed(2)}%` : '--';
+      const score = Number.parseFloat(String(data.normalized_score));
       target = '100%';
-      if (data.normalized_score) {
-        const score = parseFloat(data.normalized_score);
+      if (Number.isFinite(score)) {
+        current = `${score.toFixed(2)}%`;
         variance = `${(score - 100).toFixed(2)}%`;
         trend = score >= 90 ? '↑' : score >= 70 ? '→' : '↓';
         status = score >= 90 ? 'good' : score >= 70 ? 'warning' : 'critical';
@@ -266,37 +306,48 @@ export function BranchLevelView({ selectedKPI, selectedProvince, selectedDistric
         status = score <= 10 ? 'good' : score <= 20 ? 'warning' : 'critical';
       }
     } else if (selectedKPI === 'Portfolio Load Balance') {
-      current = data.score ? `${parseFloat(data.score).toFixed(2)}%` : '--';
+      const score = Number.parseFloat(String(data.score));
       target = '100%';
-      if (data.score) {
-        const score = parseFloat(data.score);
+      if (Number.isFinite(score)) {
+        current = `${score.toFixed(2)}%`;
         variance = `${(score - 100).toFixed(2)}%`;
         trend = score >= 90 ? '↑' : score >= 70 ? '→' : '↓';
         status = score >= 90 ? 'good' : score >= 70 ? 'warning' : 'critical';
       }
     } else if (selectedKPI === 'Volume Achievement') {
-      current = data.normalized_score ? `${parseFloat(data.normalized_score).toFixed(2)}%` : '--';
+      const normalizedScore = data.normalized_score == null
+        ? NaN
+        : Number.parseFloat(String(data.normalized_score));
+      const totalDisbursement = data.total_disbursement == null
+        ? NaN
+        : Number.parseFloat(String(data.total_disbursement));
+      const targetValue = Number.parseFloat(String(data.branch_target || '420000'));
+      const score = Number.isFinite(normalizedScore)
+        ? normalizedScore
+        : Number.isFinite(totalDisbursement) && Number.isFinite(targetValue) && targetValue > 0
+          ? totalDisbursement / targetValue * 100
+          : NaN;
       target = data.branch_target ? `≥${parseFloat(data.branch_target).toLocaleString()}` : '≥420000';
-      if (data.normalized_score) {
-        const score = parseFloat(data.normalized_score);
+      if (Number.isFinite(score)) {
+        current = `${score.toFixed(2)}%`;
         variance = `${(score - 100).toFixed(2)}%`;
         trend = score >= 90 ? '↑' : score >= 70 ? '→' : '↓';
         status = score >= 90 ? 'good' : score >= 70 ? 'warning' : 'critical';
       }
-    } else if (selectedKPI === 'Portfolio quality') {
-      current = data.PAR ? `${parseFloat(data.PAR).toFixed(2)}%` : '--';
+    } else if (selectedKPI === 'Portfolio quality' || selectedKPI === 'Portfolio Quality Score') {
+      const score = Number.parseFloat(String(data.PAR ?? data.average_score ?? data.score));
+      current = Number.isFinite(score) ? `${score.toFixed(2)}%` : '--';
       target = '≤5%';
-      if (data.PAR) {
-        const score = parseFloat(data.PAR);
+      if (Number.isFinite(score)) {
         variance = `${(score - 5).toFixed(2)}%`;
         trend = score <= 5 ? '↑' : score <= 10 ? '→' : '↓';
         status = score <= 5 ? 'good' : score <= 10 ? 'warning' : 'critical';
       }
-    } else if (selectedKPI === 'Default contribution' || selectedKPI === 'Default rate (branch, province, institutional)') {
-      current = data.month_1_default_rate ? `${parseFloat(data.month_1_default_rate).toFixed(2)}%` : '--';
+    } else if (selectedKPI === 'Default contribution' || selectedKPI === 'Default rate (branch, province, institutional)' || selectedKPI === 'Month-1 Default Performance') {
+      const score = Number.parseFloat(String(data.month_1_default_rate ?? data.average_month_1_default_rate ?? data.average_score));
+      current = Number.isFinite(score) ? `${score.toFixed(2)}%` : '--';
       target = '≤15%';
-      if (data.month_1_default_rate) {
-        const score = parseFloat(data.month_1_default_rate);
+      if (Number.isFinite(score)) {
         variance = `${(score - 15).toFixed(2)}%`;
         trend = score <= 15 ? '↑' : score <= 20 ? '→' : '↓';
         status = score <= 15 ? 'good' : score <= 20 ? 'warning' : 'critical';
@@ -310,77 +361,83 @@ export function BranchLevelView({ selectedKPI, selectedProvince, selectedDistric
         trend = score >= 75 ? '↑' : score >= 65 ? '→' : '↓';
         status = score >= 75 ? 'good' : score >= 65 ? 'warning' : 'critical';
       }
-    } else if (selectedKPI === 'Vetting compliance' || selectedKPI === 'Product risk contribution') {
-      current = data.defaulted_rate ? `${parseFloat(data.defaulted_rate).toFixed(2)}` : '--';
+    } else if (selectedKPI === 'Vetting compliance' || selectedKPI === 'Product risk contribution' || selectedKPI === 'Product Risk Score') {
+      const score = Number.parseFloat(String(data.defaulted_rate ?? data.average_score));
+      current = Number.isFinite(score) ? `${score.toFixed(2)}` : '--';
       target = '≤1.0';
-      if (data.defaulted_rate) {
-        const score = parseFloat(data.defaulted_rate);
+      if (Number.isFinite(score)) {
         variance = `${(score - 1.0).toFixed(2)}`;
         trend = score <= 1.0 ? '↑' : score <= 1.5 ? '→' : '↓';
         status = score <= 1.0 ? 'good' : score <= 1.5 ? 'warning' : 'critical';
       }
-    } else if (selectedKPI === 'Product distribution mix') {
-      current = data.HHI ? `${parseFloat(data.HHI).toFixed(3)}` : '--';
+    } else if (selectedKPI === 'Product distribution mix' || selectedKPI === 'Product diversification') {
+      const score = Number.parseFloat(String(data.HHI ?? data.average_HHI));
+      current = Number.isFinite(score) ? `${score.toFixed(3)}` : '--';
       target = 'HHI < 0.3';
-      if (data.HHI) {
-        const score = parseFloat(data.HHI);
+      if (Number.isFinite(score)) {
         variance = `${(score - 0.3).toFixed(3)}`;
         trend = score < 0.3 ? '↑' : score < 0.4 ? '→' : '↓';
         status = score < 0.3 ? 'good' : score < 0.4 ? 'warning' : 'critical';
       }
-    } else if (selectedKPI === 'Revenue yield per product') {
-      current = data.effective_interest_rate ? `${parseFloat(data.effective_interest_rate).toFixed(2)}%` : '--';
+    } else if (selectedKPI === 'Revenue yield per product' || selectedKPI === 'Yield Achievement') {
+      const score = Number.parseFloat(String(data.effective_interest_rate ?? data.average_score));
+      current = Number.isFinite(score) ? `${score.toFixed(2)}%` : '--';
       target = data.target || '≥38.2%';
-      if (data.effective_interest_rate) {
-        const score = parseFloat(data.effective_interest_rate);
+      if (Number.isFinite(score)) {
         const targetValue = parseFloat(data.target || '38.2');
         variance = `${(score - targetValue).toFixed(2)}%`;
         trend = score >= targetValue ? '↑' : score >= targetValue * 0.9 ? '→' : '↓';
         status = score >= targetValue ? 'good' : score >= targetValue * 0.9 ? 'warning' : 'critical';
       }
     } else if (selectedKPI === 'Efficiency Ratio (CIR)' || selectedKPI === 'Margin alignment with strategy' || selectedKPI === 'Cost-to-income ratios') {
-      current = data.CIR ? `${(parseFloat(data.CIR) * 100).toFixed(2)}%` : '--';
+      const rawCir = Number.parseFloat(String(data.CIR));
+      const score = Number.isFinite(rawCir)
+        ? rawCir * 100
+        : Number.parseFloat(String(data.average_score ?? data.score));
+      current = Number.isFinite(score) ? `${score.toFixed(2)}%` : '--';
       target = data.target || '≤55%';
-      if (data.CIR) {
-        const score = parseFloat(data.CIR) * 100;
+      if (Number.isFinite(score)) {
         const targetValue = parseFloat(data.target || '55');
         variance = `${(score - targetValue).toFixed(2)}%`;
         trend = score <= targetValue ? '↑' : score <= targetValue * 1.1 ? '→' : '↓';
         status = score <= targetValue ? 'good' : score <= targetValue * 1.1 ? 'warning' : 'critical';
       }
-    } else if (selectedKPI === 'Default aging analysis') {
-      current = data.long_term_default_rate ? `${parseFloat(data.long_term_default_rate).toFixed(2)}%` : '--';
+    } else if (selectedKPI === 'Default aging analysis' || selectedKPI === 'Long-Term Delinquency Risk') {
+      const score = Number.parseFloat(String(data.long_term_default_rate ?? data.average_score));
+      current = Number.isFinite(score) ? `${score.toFixed(2)}%` : '--';
       target = data.target || '≤43.95%';
-      if (data.long_term_default_rate) {
-        const score = parseFloat(data.long_term_default_rate);
+      if (Number.isFinite(score)) {
         const targetValue = parseFloat(data.target || '43.95');
         variance = `${(score - targetValue).toFixed(2)}%`;
         trend = score <= targetValue ? '↑' : score <= targetValue * 1.1 ? '→' : '↓';
         status = score <= targetValue ? 'good' : score <= targetValue * 1.1 ? 'warning' : 'critical';
       }
-    } else if (selectedKPI === 'Recovery rate within 1 month' || selectedKPI === 'Recovery rate within 3 months') {
-      current = data.recovery_rate_3_months ? `${parseFloat(data.recovery_rate_3_months).toFixed(2)}%` : '--';
+    } else if (selectedKPI === 'Recovery rate within 1 month' || selectedKPI === 'Recovery rate within 3 months' || selectedKPI === '3-Month Recovery Achievement') {
+      const score = Number.parseFloat(String(data.recovery_rate_3_months ?? data.average_score));
+      current = Number.isFinite(score) ? `${score.toFixed(2)}%` : '--';
       target = '≥100%';
-      if (data.recovery_rate_3_months) {
-        const score = parseFloat(data.recovery_rate_3_months);
+      if (Number.isFinite(score)) {
         variance = `${(score - 100).toFixed(2)}%`;
         trend = score >= 100 ? '↑' : score >= 90 ? '→' : '↓';
         status = score >= 100 ? 'good' : score >= 90 ? 'warning' : 'critical';
       }
-    } else if (selectedKPI === 'Risk migration trends') {
-      current = data.score ? `${parseFloat(data.score).toFixed(2)}%` : '--';
+    } else if (selectedKPI === 'Risk migration trends' || selectedKPI === 'Roll-Rate Control') {
+      const score = Number.parseFloat(String(data.score ?? data.average_score));
+      current = Number.isFinite(score) ? `${score.toFixed(2)}%` : '--';
       target = '≤20%';
-      if (data.score) {
-        const score = parseFloat(data.score);
+      if (Number.isFinite(score)) {
         variance = `${(score - 20).toFixed(2)}%`;
         trend = score <= 20 ? '↑' : score <= 30 ? '→' : '↓';
         status = score <= 20 ? 'good' : score <= 30 ? 'warning' : 'critical';
       }
-     } else if (selectedKPI === 'Growth trajectory alignment') {
-       current = data.mom_revenue ? `${(parseFloat(data.mom_revenue) * 100).toFixed(2)}%` : '--';
+     } else if (selectedKPI === 'Growth trajectory alignment' || selectedKPI === 'Growth Trajectory') {
+       const rawGrowth = Number.parseFloat(String(data.mom_revenue));
+       const score = Number.isFinite(rawGrowth)
+         ? rawGrowth * 100
+         : Number.parseFloat(String(data.average_score ?? data.score));
+       current = Number.isFinite(score) ? `${score.toFixed(2)}%` : '--';
        target = '≥2.5% MoM growth';
-       if (data.mom_revenue) {
-         const score = parseFloat(data.mom_revenue) * 100;
+       if (Number.isFinite(score)) {
          variance = `${score.toFixed(2)}%`;
          trend = score >= 2.5 ? '↑' : score >= 0 ? '→' : '↓';
          status = score >= 2.5 ? 'good' : score >= 0 ? 'warning' : 'critical';
@@ -394,21 +451,21 @@ export function BranchLevelView({ selectedKPI, selectedProvince, selectedDistric
         trend = score >= 100 ? '↑' : score >= 90 ? '→' : '↓';
         status = score >= 100 ? 'good' : score >= 90 ? 'warning' : 'critical';
       }
-     } else if (selectedKPI === 'Revenue achievement') {
-       current = data.average_score ? `${parseFloat(data.average_score).toFixed(2)}%` : '--';
+     } else if (selectedKPI === 'Revenue achievement' || selectedKPI === 'Revenue Achievement') {
+       const score = Number.parseFloat(String(data.average_score ?? data.score));
+       current = Number.isFinite(score) ? `${score.toFixed(2)}%` : '--';
        target = data.target || '≥100%';
-       if (data.average_score) {
-         const score = parseFloat(data.average_score);
+       if (Number.isFinite(score)) {
          const targetValue = parseFloat(data.target || '100');
          variance = `${(score - targetValue).toFixed(2)}%`;
          trend = score >= targetValue ? '↑' : score >= targetValue * 0.9 ? '→' : '↓';
          status = score >= targetValue ? 'good' : score >= targetValue * 0.9 ? 'warning' : 'critical';
        }
-     } else if (selectedKPI === 'Profitability contribution') {
-       current = data.score ? `${parseFloat(data.score.replace('%', '')).toFixed(2)}%` : '--';
+     } else if (selectedKPI === 'Profitability contribution' || selectedKPI === 'Profitability Contribution') {
+       const score = Number.parseFloat(String(data.score ?? data.average_score).replace('%', ''));
+       current = Number.isFinite(score) ? `${score.toFixed(2)}%` : '--';
        target = data.target || '≥ institutional avg';
-       if (data.score) {
-         const score = parseFloat(data.score.replace('%', ''));
+       if (Number.isFinite(score)) {
          const targetValue = parseFloat(data.target || '100');
          variance = `${(score - targetValue).toFixed(2)}%`;
          trend = score >= 90 ? '↑' : score >= 70 ? '→' : '↓';
@@ -489,7 +546,7 @@ export function BranchLevelView({ selectedKPI, selectedProvince, selectedDistric
       const kpiValue = getKPIValue(data, selectedKPI);
       const numericValue = getNumericKPIValue(kpiValue.current);
       
-      if (!isNaN(numericValue)) {
+      if (kpiValue.current !== '--' && Number.isFinite(numericValue)) {
         total += numericValue;
         count++;
       }
@@ -544,7 +601,7 @@ export function BranchLevelView({ selectedKPI, selectedProvince, selectedDistric
       'Vacancy Impact'
     ];
     
-    if (lowerIsBetterKPIs.includes(selectedKPI)) {
+    if (lowerIsBetterKPIs.includes(normalizeHeadlineKpi(selectedKPI))) {
       return numericValueA - numericValueB;
     }
     
@@ -649,6 +706,17 @@ export function BranchLevelView({ selectedKPI, selectedProvince, selectedDistric
                    <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Reason</th>
                    <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Details</th>
                 </>
+              ) : selectedKPI === 'Volume Achievement' ? (
+                <>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Branch</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Total Staff</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Total Disbursed</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Target</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Score</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Variance</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Trend</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                </>
               ) : (
                 <>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Branch</th>
@@ -666,6 +734,25 @@ export function BranchLevelView({ selectedKPI, selectedProvince, selectedDistric
              {sortedBranches.map((branch) => {
                const data = branchData[branch.id];
                const kpiValue = getKPIValue(data, selectedKPI);
+               const isProductivityAchievement = selectedKPI === 'Productivity Achievement' || selectedKPI === 'Productivity Achievement Score';
+               const staffCount =
+                 selectedKPI === 'Staff Adequacy Score' || selectedKPI === 'Vacancy Impact' || selectedKPI === 'Portfolio Load Balance'
+                   ? data?.total_staff ?? '--'
+                   : selectedKPI === 'Volume Achievement'
+                     ? data?.total_staff ?? branch.user_count ?? '--'
+                     : isProductivityAchievement
+                       ? data?.consultant_count ?? branch.user_count ?? '--'
+                       : branch.user_count > 0 ? branch.user_count : '--';
+               const reportedDisbursement = data?.total_disbursement == null
+                 ? NaN
+                 : Number.parseFloat(String(data.total_disbursement));
+               const volumeScore = Number.parseFloat(kpiValue.current);
+               const volumeTarget = Number.parseFloat(String(data?.branch_target ?? '420000'));
+               const totalDisbursement = Number.isFinite(reportedDisbursement)
+                 ? reportedDisbursement
+                 : Number.isFinite(volumeScore) && Number.isFinite(volumeTarget) && volumeTarget > 0
+                   ? volumeScore / 100 * volumeTarget
+                   : null;
                
                  let rowBg = '';
                  if (selectedKPI === 'Cash Position Score' && data?.financials) {
@@ -722,11 +809,30 @@ export function BranchLevelView({ selectedKPI, selectedProvince, selectedDistric
                                 </button>
                               </td>
                            </>
+                        ) : selectedKPI === 'Volume Achievement' ? (
+                          <>
+                            <td className="px-4 py-2 text-sm font-medium text-gray-900 dark:text-white">{branch.name}</td>
+                            <td className="px-4 py-2 text-sm font-medium text-blue-600 dark:text-blue-400">{staffCount}</td>
+                            <td className="px-4 py-2 text-sm font-mono font-semibold text-gray-900 dark:text-white">
+                              {totalDisbursement !== null
+                                ? formatCurrency(totalDisbursement)
+                                : '--'}
+                            </td>
+                            <td className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">{kpiValue.target}</td>
+                            <td className="px-4 py-2 text-sm font-semibold text-gray-900 dark:text-white">{kpiValue.current}</td>
+                            <td className="px-4 py-2 text-sm"><span className={getVarianceColor(kpiValue.variance)}>{kpiValue.variance}</span></td>
+                            <td className="px-4 py-2 text-sm"><span className={getTrendBadge(kpiValue.trend)}>{kpiValue.trend}</span></td>
+                            <td className="px-4 py-2">
+                              <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${getStatusBadge(kpiValue.status)}`}>
+                                {kpiValue.status === 'good' ? 'GOOD' : kpiValue.status === 'warning' ? 'WARNING' : 'CRITICAL'}
+                              </span>
+                            </td>
+                          </>
                         ) : (
                          <>
                            <td className="px-4 py-2 text-sm font-medium text-gray-900 dark:text-white">{branch.name}</td>
                            <td className="px-4 py-2 text-sm font-semibold text-gray-900 dark:text-white">{kpiValue.current}</td>
-                            <td className="px-4 py-2 text-sm font-medium text-blue-600 dark:text-blue-400">{selectedKPI === 'Staff Adequacy Score' || selectedKPI === 'Portfolio Load Balance' || selectedKPI === 'Vacancy Impact' ? (getActualLCs(data) || '--') : (branch.user_count > 0 ? branch.user_count : '--')}</td>
+                            <td className="px-4 py-2 text-sm font-medium text-blue-600 dark:text-blue-400">{staffCount}</td>
                            <td className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">{kpiValue.target}</td>
                            <td className="px-4 py-2 text-sm">
                              <span className={`${getVarianceColor(kpiValue.variance)}`}>{kpiValue.variance}</span>
