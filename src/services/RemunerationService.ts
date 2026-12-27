@@ -564,6 +564,20 @@ export function fetchStatementDetail(
   }>(`/api/remuneration/statements/${id}`);
 }
 
+export function fetchStatementDetailFromBackend(
+  id: string
+): Promise<{
+  statement: RemunerationStatement;
+  audit: AuditEntry[];
+  assessments: ServiceAssessment[];
+}> {
+  return request<{
+    statement: RemunerationStatement;
+    audit: AuditEntry[];
+    assessments: ServiceAssessment[];
+  }>(`https://smartbackend.whencefinancesystem.com/api/remuneration/statements/${encodeURIComponent(id)}`);
+}
+
 /* --------------------------------- Summary -------------------------------- */
 
 export function fetchSummary(period?: string): Promise<SummaryResponse> {

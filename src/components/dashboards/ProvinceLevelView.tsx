@@ -43,6 +43,7 @@ function calculateBranchSum(data: any, kpi: string): number {
 
 export function ProvinceLevelView({ selectedKPI, onProvinceClick, onInstitutionAvgChange }: ProvinceLevelViewProps) {
   const { provincialData, provinces, loading, error } = useProvincialData(selectedKPI);
+  const provincesWithOffices = provinces.filter(province => Number(province.offices_count) > 0);
 
   function getTrendBadge(trend: '↑' | '↓' | '→') {
     if (trend === '↑') return 'text-green-600 dark:text-gray-600 text-lg font-bold';
@@ -79,7 +80,7 @@ export function ProvinceLevelView({ selectedKPI, onProvinceClick, onInstitutionA
   };
 
   // Sort provinces by current period value in descending order
-  const sortedProvinces = [...provinces].sort((a, b) => {
+  const sortedProvinces = [...provincesWithOffices].sort((a, b) => {
     if (selectedKPI === 'Cash Position Score') {
       return (b.totalCashBalance || 0) - (a.totalCashBalance || 0);
     }
@@ -88,7 +89,7 @@ export function ProvinceLevelView({ selectedKPI, onProvinceClick, onInstitutionA
     return valueB - valueA;
   });
 
-  const calculatedInstitutionAvg = calculateProvinceInstitutionAvg(selectedKPI, provincialData, provinces);
+  const calculatedInstitutionAvg = calculateProvinceInstitutionAvg(selectedKPI, provincialData, provincesWithOffices);
 
   useEffect(() => {
     if (onInstitutionAvgChange && calculatedInstitutionAvg && calculatedInstitutionAvg !== '--') {

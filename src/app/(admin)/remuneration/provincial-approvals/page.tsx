@@ -21,7 +21,7 @@ import type { AuditEntry, ManagerProfile, RemunerationStatement, StatementStatus
 import { getProvinceId, getUserData, getUserId } from '@/utils/userContext';
 import {
   fetchManagers,
-  fetchStatementDetail,
+  fetchStatementDetailFromBackend,
   fetchStatementsByProvince,
   updateStatementStatus,
   type ServiceAssessment,
@@ -59,10 +59,12 @@ export default function RemunerationApprovalsPage() {
   const [period, setPeriod] = useState(currentPeriod());
   const [filter, setFilter] = useState<StatementStatus | 'all'>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<RemunerationStatement | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [assessments, setAssessments] = useState<ServiceAssessment[]>([]);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const [bulkApproving, setBulkApproving] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
@@ -200,6 +202,7 @@ export default function RemunerationApprovalsPage() {
     () => statements.find((statement) => statement.id === selectedId) ?? null,
     [statements, selectedId]
   );
+  const selectedForReview = selectedDetail?.id === selectedId ? selectedDetail : selected;
 
   /* The queue split by qualification, and the subset bulk approval may act
    * on: qualified, awaiting approval and carrying no blocking error. The
@@ -230,23 +233,29 @@ export default function RemunerationApprovalsPage() {
 
   useEffect(() => {
     if (!selectedId) {
+      setSelectedDetail(null);
       setAudit([]);
       setAssessments([]);
+      setDetailError(null);
       return;
     }
     let active = true;
     setDetailLoading(true);
-    fetchStatementDetail(selectedId)
+    setSelectedDetail(null);
+    setDetailError(null);
+    fetchStatementDetailFromBackend(selectedId)
       .then((response) => {
         if (active) {
+          setSelectedDetail(response.statement);
           setAudit(response.audit);
           setAssessments(response.assessments ?? []);
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (active) {
           setAudit([]);
           setAssessments([]);
+          setDetailError(err instanceof Error ? err.message : 'Unable to load full statement details.');
         }
       })
       .finally(() => {
@@ -661,7 +670,10 @@ export default function RemunerationApprovalsPage() {
                 </div>
               </SectionCard>
 
-              <StatementPanel computation={selected} />
+              {detailError ? (
+                <ErrorState message={`Could not load the full statement details: ${detailError}`} />
+              ) : null}
+              <StatementPanel computation={selectedForReview ?? selected} />
 
               <SectionCard
                 title="Remuneration service assessment"

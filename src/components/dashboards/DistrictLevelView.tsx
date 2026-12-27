@@ -43,7 +43,10 @@ export function DistrictLevelView({ selectedKPI, selectedProvince, onDistrictCli
   const { offices, loading: officesLoading } = useOffice();
   
   const provinceName = getProvinceName(selectedProvince);
-  const districts = useMemo(() => getDistrictsByProvince(selectedProvince), [selectedProvince, getDistrictsByProvince]);
+  const districts = useMemo(
+    () => getDistrictsByProvince(selectedProvince).filter(district => Number(district.offices_count) > 0),
+    [selectedProvince, getDistrictsByProvince]
+  );
 
   const [districtData, setDistrictData] = useState<Record<string, any>>({});
   const [dataLoading, setDataLoading] = useState(false);
