@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -67,8 +67,8 @@ const RoleCardIconComponent = () => (
   </svg>
 );
 
-const REMUNERATION_ALLOWED_USER_IDS = [963, 938, 9, 1921, 2, 3];
-const APPROVED_STATEMENTS_ALLOWED_USER_IDS = [963, 938, 9, 1921, 2, 3];
+const REMUNERATION_ALLOWED_USER_IDS = [963, 938, 9, 1921, 2706, 2, 3];
+const APPROVED_STATEMENTS_ALLOWED_USER_IDS = [963, 938, 9, 1921, 2706, 2, 3];
 
 const navItems: NavItem[] = [
   {
@@ -145,6 +145,7 @@ const AppSidebar: React.FC = () => {
 
   const [openSubmenu, setOpenSubmenu] = useState<number | null>(null);
   const [submenuPath, setSubmenuPath] = useState<string>(pathname);
+  const [navigationTarget, setNavigationTarget] = useState<string | null>(null);
   const [subMenuHeight, setSubMenuHeight] = useState<Record<string, number>>(
     {}
   );
@@ -214,22 +215,28 @@ const AppSidebar: React.FC = () => {
 
   const isActive = useCallback((path: string) => path === pathname, [pathname]);
 
-  // The submenu that should be open for the current route. A manual toggle wins
-  // until the route changes again.
-  const activeSubmenuIndex = useMemo(
-    () =>
-      navItems.findIndex((nav) =>
-        nav.subItems?.some((subItem) => subItem.path === pathname)
-      ),
-    [pathname]
-  );
+  const openSubmenuIndex = submenuPath === pathname ? openSubmenu : null;
 
-  const openSubmenuIndex =
-    submenuPath === pathname
-      ? openSubmenu
-      : activeSubmenuIndex >= 0
-        ? activeSubmenuIndex
-        : null;
+  const handleNavigationClick = (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    href: string
+  ) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    const targetPath = new URL(href, window.location.href).pathname;
+    setSubmenuPath(targetPath);
+    setOpenSubmenu(null);
+    setNavigationTarget(targetPath === pathname ? null : targetPath);
+  };
 
   useEffect(() => {
     // Set the height of the submenu items when the submenu is opened
@@ -304,6 +311,7 @@ const AppSidebar: React.FC = () => {
               ) : (
                 <Link
                   href={nav.path}
+                  onClick={(event) => handleNavigationClick(event, nav.path!)}
                   className={`menu-item group ${
                     isActive(nav.path) ? "menu-item-active" : "menu-item-inactive"
                   }`}
@@ -342,10 +350,7 @@ const AppSidebar: React.FC = () => {
                   <li key={subItem.name}>
                     <Link
                       href={subItem.path}
-                      onClick={() => {
-                        setSubmenuPath(subItem.path);
-                        setOpenSubmenu(null);
-                      }}
+                      onClick={(event) => handleNavigationClick(event, subItem.path)}
                       className={`menu-dropdown-item ${
                         isActive(subItem.path)
                           ? "menu-dropdown-item-active"
@@ -389,6 +394,7 @@ const AppSidebar: React.FC = () => {
   );
 
   return (
+    <>
     <aside
       className={`fixed mt-16 lg:mt-0 top-0 left-0 z-50 h-screen px-5 flex flex-col overflow-hidden border-r border-cyan-200/60 text-gray-900 transition-all duration-300 ease-in-out dark:border-cyan-800/40 dark:text-white
         bg-gradient-to-b from-cyan-50 via-sky-100/90 to-teal-50
@@ -427,7 +433,11 @@ const AppSidebar: React.FC = () => {
             !isExpanded && !isHovered ? "lg:justify-center" : "justify-start"
           }`}
         >
-          <Link href="/" className="flex items-center gap-3">
+          <Link
+            href="/"
+            onClick={(event) => handleNavigationClick(event, "/")}
+            className="flex items-center gap-3"
+          >
             <Image
               src="/images/logo/logo.jpg"
               alt="Logo"
@@ -467,6 +477,20 @@ const AppSidebar: React.FC = () => {
         </div>
       </div>
     </aside>
+    {navigationTarget !== null && navigationTarget !== pathname && (
+      <div
+        role="status"
+        aria-live="polite"
+        aria-label="Loading page"
+        className="fixed inset-0 z-[1000000] flex items-center justify-center bg-white/90 backdrop-blur-sm dark:bg-gray-950/90"
+      >
+        <div className="flex flex-col items-center gap-4">
+          <div className="h-14 w-14 animate-spin rounded-full border-4 border-gray-200 border-t-brand-500 dark:border-gray-700 dark:border-t-brand-400" />
+          <span className="text-sm font-medium text-gray-600 dark:text-gray-300">Loading page…</span>
+        </div>
+      </div>
+    )}
+    </>
   );
 };
 

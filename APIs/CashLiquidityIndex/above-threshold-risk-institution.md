@@ -1,4 +1,4 @@
-GET https://smartbackend.whencefinancesystem.com/above-threshold-risk/province/3
+vGET https://smartbackend.whencefinancesystem.com/above-threshold-risk/province/3
 
 {
   "province_id": "3",

@@ -12,6 +12,7 @@ import { useKPISuggestions } from '@/hooks/useKPISuggestions';
 import { saveOverallScoreCheckpoint, fetchScoreHistory, calculateAndSaveHeadlineScore, HeadlineParameter } from '@/services/OverallScoreCheckpointService';
 import { calculateProvincialOverallScoreAverage } from '@/services/CashPositionService';
 import { getUserRole, getOfficeId } from '@/utils/userContext';
+import type { HealthMetricSnapshot, HealthMetricStatus } from '@/types/healthGuidance';
 
 interface ParameterKPIs {
   [key: string]: KPI[];
@@ -589,8 +590,23 @@ interface InstitutionalHealthSummaryProps {
   revenueAchievementsData?: any;
   profitabilityContributionData?: any;
   cashPositionData?: any;
+  aboveThresholdRiskData?: any;
+  belowThresholdRiskData?: any;
+  approvedExceptionRatioData?: any;
   isLoading?: boolean;
   provincialAverages?: Record<string, string>;
+}
+
+function toHealthMetricStatus(status: string): HealthMetricStatus {
+  if (status === 'critical' || status === 'bad') return 'critical';
+  if (status === 'warning' || status === 'moderate') return 'warning';
+  if (status === 'good' || status === 'excellent') return 'good';
+  return 'unknown';
+}
+
+function hasCalculatedKpiValue(value: string): boolean {
+  if (!value || value.trim() === '--') return false;
+  return Number.isFinite(Number.parseFloat(value.replace(/[^0-9.-]/g, '')));
 }
 
 function getTrendColor(trend: '↑' | '↓' | '→', status: 'good' | 'warning' | 'critical' | 'bad' | 'moderate') {
@@ -1431,13 +1447,6 @@ function getParameterKPIs(userLevel: string, paramName: string,
     ]
   };
 
-  // Log variance values for all KPIs for debugging
-  Object.entries(kpis).forEach(([paramName, paramKpis]) => {
-    paramKpis.forEach((kpi, idx) => {
-      console.log(`[${paramName}] ${kpi.name}: variance=${kpi.variance}, target=${kpi.target}, currentPeriod=${kpi.currentPeriod}`);
-    });
-  });
-
   return kpis[paramName] || [];
 }
 
@@ -1473,6 +1482,9 @@ export function InstitutionalHealthSummary({
   revenueAchievementsData,
    profitabilityContributionData,
     cashPositionData,
+   aboveThresholdRiskData,
+   belowThresholdRiskData,
+   approvedExceptionRatioData,
     isLoading = false,
     provincialAverages
    }: InstitutionalHealthSummaryProps) {
@@ -1607,6 +1619,103 @@ const handleSaveCheckpoint = async () => {
       enableDrillDown: true,
     });
 
+   const headlineMetrics = useMemo<HealthMetricSnapshot[]>(() => {
+     const categoryDataAvailable: Record<string, boolean> = {
+       'Branch Structure & Staffing': Boolean(staffAdequacyData || productivityAchievementData || vacancyImpactData || loanPortfolioLoadData),
+       'Loan Consultant Performance': Boolean(volumeAchievementData || portfolioQualityData || month1DefaultPerformanceData || collectionEfficiencyData || productRiskScoreData),
+       'Loan Products & Interest Rates': Boolean(productDiversificationData || yieldAchievementsData || productRiskScoreData || efficiencyRatioData),
+       'Risk Management & Defaults': Boolean(month1DefaultPerformanceData || longTermDelinquencyData || month3RecoveryAchievementsData || rollRateControlData),
+       'Revenue & Performance': Boolean(efficiencyRatioData || growthTrajectoryData || revenueAchievementsData || profitabilityContributionData),
+       'Cash & Liquidity Management': Boolean(cashPositionData),
+     };
+
+     return parameters
+       .filter((parameter) => categoryDataAvailable[parameter.name] && hasCalculatedKpiValue(parameter.userLevelAvg))
+       .map((parameter) => ({
+         id: `headline:${parameter.name}`,
+         category: 'Headline',
+         name: parameter.name,
+         actual: parameter.userLevelAvg,
+         target: String(parameter.target),
+         status: toHealthMetricStatus(parameter.status),
+       }));
+   }, [
+     parameters, staffAdequacyData, productivityAchievementData, vacancyImpactData, loanPortfolioLoadData,
+     volumeAchievementData, portfolioQualityData, month1DefaultPerformanceData, collectionEfficiencyData,
+     productRiskScoreData, productDiversificationData, yieldAchievementsData, efficiencyRatioData,
+     longTermDelinquencyData, month3RecoveryAchievementsData, rollRateControlData, growthTrajectoryData,
+     revenueAchievementsData, profitabilityContributionData, cashPositionData,
+   ]);
+
+   const supportingMetrics = useMemo<HealthMetricSnapshot[]>(() => {
+     const availableMetrics = new Set<string>();
+     if (staffAdequacyData) ['Staff Adequacy Score'].forEach((name) => availableMetrics.add(name));
+     if (productivityAchievementData) ['Productivity Achievement'].forEach((name) => availableMetrics.add(name));
+     if (vacancyImpactData) ['Vacancy Impact'].forEach((name) => availableMetrics.add(name));
+     if (loanPortfolioLoadData) ['Portfolio Load Balance'].forEach((name) => availableMetrics.add(name));
+     if (volumeAchievementData) ['Volume Achievement'].forEach((name) => availableMetrics.add(name));
+     if (portfolioQualityData) ['Portfolio quality'].forEach((name) => availableMetrics.add(name));
+     if (month1DefaultPerformanceData) ['Default contribution', 'Default rate (branch, province, institutional)'].forEach((name) => availableMetrics.add(name));
+     if (collectionEfficiencyData) ['Collections efficiency'].forEach((name) => availableMetrics.add(name));
+     if (productRiskScoreData) ['Vetting compliance', 'Product risk contribution'].forEach((name) => availableMetrics.add(name));
+     if (productDiversificationData) ['Product distribution mix'].forEach((name) => availableMetrics.add(name));
+     if (yieldAchievementsData) ['Revenue yield per product'].forEach((name) => availableMetrics.add(name));
+     if (efficiencyRatioData) ['Margin alignment with strategy', 'Efficiency Ratio (CIR)'].forEach((name) => availableMetrics.add(name));
+     if (longTermDelinquencyData) ['Default aging analysis'].forEach((name) => availableMetrics.add(name));
+     if (month3RecoveryAchievementsData) ['Recovery rate within 3 months'].forEach((name) => availableMetrics.add(name));
+     if (rollRateControlData) ['Risk migration trends'].forEach((name) => availableMetrics.add(name));
+     if (growthTrajectoryData) ['Growth trajectory alignment'].forEach((name) => availableMetrics.add(name));
+     if (revenueAchievementsData) ['Revenue achievement'].forEach((name) => availableMetrics.add(name));
+     if (profitabilityContributionData) ['Profitability contribution'].forEach((name) => availableMetrics.add(name));
+     if (cashPositionData) ['Cash Position Score'].forEach((name) => availableMetrics.add(name));
+     if (aboveThresholdRiskData) ['Above-Threshold Risk'].forEach((name) => availableMetrics.add(name));
+     if (belowThresholdRiskData) ['Below-Threshold Risk'].forEach((name) => availableMetrics.add(name));
+     if (approvedExceptionRatioData) ['Approved Exception Ratio'].forEach((name) => availableMetrics.add(name));
+
+     const snapshots = parameters.flatMap((parameter) =>
+       getParameterKPIs(
+         userLevel,
+         parameter.name,
+         staffAdequacyData,
+         productivityAchievementData,
+         vacancyImpactData,
+         volumeAchievementData,
+         loanPortfolioLoadData,
+         collectionEfficiencyData,
+         efficiencyRatioData,
+         growthTrajectoryData,
+         longTermDelinquencyData,
+         month1DefaultPerformanceData,
+         month3RecoveryAchievementsData,
+         portfolioQualityData,
+         productDiversificationData,
+         productRiskScoreData,
+         rollRateControlData,
+         yieldAchievementsData,
+         revenueAchievementsData,
+         profitabilityContributionData,
+         cashPositionData,
+       )
+         .filter((kpi) => availableMetrics.has(kpi.name) && hasCalculatedKpiValue(kpi.currentPeriod))
+         .map((kpi) => ({
+           id: `supporting:${parameter.name}:${kpi.name}`,
+           category: parameter.name,
+           name: kpi.name,
+           actual: kpi.currentPeriod,
+           target: typeof kpi.target === 'string' ? kpi.target : JSON.stringify(kpi.target),
+           status: toHealthMetricStatus(kpi.status),
+         }))
+     );
+     return snapshots;
+   }, [
+     userLevel, parameters, staffAdequacyData, productivityAchievementData, vacancyImpactData,
+     volumeAchievementData, loanPortfolioLoadData, collectionEfficiencyData, efficiencyRatioData,
+     growthTrajectoryData, longTermDelinquencyData, month1DefaultPerformanceData,
+     month3RecoveryAchievementsData, portfolioQualityData, productDiversificationData,
+     productRiskScoreData, rollRateControlData, yieldAchievementsData, revenueAchievementsData,
+     profitabilityContributionData, cashPositionData, aboveThresholdRiskData, belowThresholdRiskData,
+     approvedExceptionRatioData,
+   ]);
 
   const levelLabel = {
      institution: 'Institutional',
@@ -1852,6 +1961,7 @@ const handleSaveCheckpoint = async () => {
 
            <HealthAnalysisSections
             userLevel={userLevel}
+             userLevelLabel={userLevelLabel}
             parameters={parameters}
             keyMetrics={keyMetrics}
             recentActivities={recentActivities}
@@ -1878,6 +1988,8 @@ const handleSaveCheckpoint = async () => {
              profitabilityContributionData={profitabilityContributionData}
              cashPositionData={cashPositionData}
              suggestions={suggestions}
+             headlineMetrics={headlineMetrics}
+             supportingMetrics={supportingMetrics}
              isLoading={isLoading}
               />
      </div>
